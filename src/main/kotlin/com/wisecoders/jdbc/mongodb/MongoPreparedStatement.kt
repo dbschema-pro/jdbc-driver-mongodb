@@ -36,6 +36,7 @@ import java.sql.Timestamp
 import java.util.Calendar
 import java.util.regex.Pattern
 import org.bson.Document
+import org.bson.json.JsonParseException
 import org.slf4j.Logger
 
 /**
@@ -230,7 +231,7 @@ class MongoPreparedStatement : PreparedStatement {
             }
 
             is Map<*, *> -> {
-                Document(x as Map<String, *>)
+                decodeExtendedJson(x) as Document
             }
 
             null -> {
@@ -956,6 +957,42 @@ class MongoPreparedStatement : PreparedStatement {
         // Non-greedy: the database name ends at the FIRST dot. Database names cannot contain
         // dots, collection names can.
         private val PATTERN_DOT: Pattern = Pattern.compile("(.*?)\\.(.*)", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
+
+        /**
+         * A JSON file loaded through [setObject] holds the BSON types that plain JSON lacks as Extended JSON
+         * wrappers, such as `{"$oid": "…"}`. They arrive here as single-key maps, and are decoded by the BSON
+         * library's own reader, as mongoimport decodes them. That reader answers a [Document] for a `$` key that
+         * names no BSON type.
+         */
+        @Throws(SQLException::class)
+        internal fun decodeExtendedJson(value: Any?): Any? = when (value) {
+            is Map<*, *> -> {
+                if (value.size == 1 && (value.keys.single() as? String)?.startsWith("$") == true) {
+                    decodeExtendedJsonWrapper(Document(value as Map<String, Any?>))
+                } else {
+                    Document().also { document: Document ->
+                        value.forEach { (key: Any?, item: Any?) -> document[key as String] = decodeExtendedJson(item) }
+                    }
+                }
+            }
+
+            is List<*> -> value.map { item: Any? -> decodeExtendedJson(item) }
+            else -> value
+        }
+
+        @Throws(SQLException::class)
+        private fun decodeExtendedJsonWrapper(wrapper: Document): Any? {
+            val json: String = wrapper.toJson()
+            try {
+                return Document.parse("{\"v\": $json}")["v"]
+            } catch (e: JsonParseException) {
+                throw SQLException("Cannot decode the Extended JSON value $json: ${e.message}", e)
+            } catch (e: IllegalArgumentException) {
+                // The reader parses a wrapper's syntax, and leaves its value to the BSON type: an $oid that is no
+                // ObjectId fails in ObjectId's constructor.
+                throw SQLException("Cannot decode the Extended JSON value $json: ${e.message}", e)
+            }
+        }
 
         internal fun parseCollectionReference(collectionRef: String): CollectionReference? {
             val matcherDbIdentifier = PATTERN_DB_IDENTIFIER.matcher(collectionRef)

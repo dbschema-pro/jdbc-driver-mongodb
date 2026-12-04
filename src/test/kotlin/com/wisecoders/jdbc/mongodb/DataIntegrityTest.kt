@@ -25,7 +25,7 @@ class DataIntegrityTest : WithAssertions {
     fun setUp() {
         Class.forName("com.wisecoders.jdbc.mongodb.JdbcDriver")
         con = DriverManager.getConnection(URL, null, null)
-        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx")) {
+        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx", "fix_import")) {
             execute("local.$collection.drop()")
         }
     }
@@ -221,9 +221,38 @@ class DataIntegrityTest : WithAssertions {
         assertThat(countRows("local.fix_ids.find({_id:'0123456789abcdef01234567'})")).isEqualTo(1)
     }
 
+    @Test
+    fun `executeUpdate stores Extended JSON wrappers of a loaded file as BSON types`() {
+        executeUpdate(
+            "UPDATE client.getDatabase('local').fix_import",
+            mapOf(
+                "name" to "Ann",
+                "id_ref" to mapOf("\$oid" to "507f1f77bcf86cd799439011"),
+                "when" to mapOf("\$date" to "2024-03-15T10:30:45.123Z"),
+                "dec" to mapOf("\$numberDecimal" to "19.99"),
+            ),
+        )
+
+        assertThat(
+            countRows(
+                "local.fix_import.find({name:'Ann', id_ref:{\$type:'objectId'}, when:{\$type:'date'}, dec:{\$type:'decimal'}})",
+            ),
+        ).isEqualTo(1)
+    }
+
+    @Test
+    fun `executeUpdate stores an Extended JSON _id of a loaded file as an ObjectId`() {
+        executeUpdate(
+            "UPDATE client.getDatabase('local').fix_import",
+            mapOf("_id" to mapOf("\$oid" to "507f1f77bcf86cd799439011"), "name" to "Ann"),
+        )
+
+        assertThat(countRows("local.fix_import.find({_id:{\$type:'objectId'}, name:'Ann'})")).isEqualTo(1)
+    }
+
     private fun executeUpdate(
         sql: String,
-        document: Document,
+        document: Map<String, *>,
     ): Int {
         val preparedStatement: PreparedStatement = con.prepareStatement(sql)
         try {
