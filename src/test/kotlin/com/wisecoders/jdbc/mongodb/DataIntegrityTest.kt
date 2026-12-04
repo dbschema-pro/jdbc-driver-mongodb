@@ -127,6 +127,30 @@ class DataIntegrityTest : WithAssertions {
     }
 
     @Test
+    fun `updateOne with upsert inserts when nothing matches`() {
+        execute("local.fix_one.updateOne({_id:2},{\$set:{name:'u1'}},{upsert:true})")
+
+        assertThat(countRows("local.fix_one.find({_id:2, name:'u1'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `updateMany with upsert inserts when nothing matches`() {
+        execute("local.fix_upd.updateMany({_id:2},{\$set:{name:'u2'}},{upsert:true})")
+
+        assertThat(countRows("local.fix_upd.find({_id:2, name:'u2'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `updateMany with options updates every matching document`() {
+        execute("local.fix_upd.insertOne({grp:1})")
+        execute("local.fix_upd.insertOne({grp:1})")
+
+        execute("local.fix_upd.updateMany({grp:1},{\$set:{w:1}},{upsert:false})")
+
+        assertThat(countRows("local.fix_upd.find({w:1})")).isEqualTo(2)
+    }
+
+    @Test
     fun `updateOne accepts an aggregation pipeline update`() {
         execute("local.fix_pipe.insertOne({name:'q'})")
 
@@ -151,6 +175,37 @@ class DataIntegrityTest : WithAssertions {
         execute("local.fix_fau.findOneAndUpdate({name:'Missing'},{\$set:{qty:1}},{upsert:true})")
 
         assertThat(countRows("local.fix_fau.find({name:'Missing'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `findOneAndUpdate with returnNewDocument returns the updated document`() {
+        execute("local.fix_fau.insertOne({_id:1, qty:2})")
+
+        val returned: Any? = firstObject("local.fix_fau.findOneAndUpdate({_id:1},{\$set:{qty:99}},{returnNewDocument:true})")
+
+        assertThat(returned).isInstanceOf(Document::class.java)
+        assertThat((returned as Document)["qty"]).isEqualTo(99)
+        assertThat(countRows("local.fix_fau.find({_id:1, qty:99})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `findOneAndUpdate with returnDocument after returns the updated document`() {
+        execute("local.fix_fau.insertOne({_id:1, qty:2})")
+
+        val returned: Any? = firstObject("local.fix_fau.findOneAndUpdate({_id:1},{\$set:{qty:99}},{returnDocument:'after'})")
+
+        assertThat(returned).isInstanceOf(Document::class.java)
+        assertThat((returned as Document)["qty"]).isEqualTo(99)
+    }
+
+    @Test
+    fun `findOneAndReplace with returnDocument after returns the replacement`() {
+        execute("local.fix_rep.insertOne({_id:1, a:1})")
+
+        val returned: Any? = firstObject("local.fix_rep.findOneAndReplace({_id:1},{b:2},{returnDocument:'after'})")
+
+        assertThat(returned).isInstanceOf(Document::class.java)
+        assertThat((returned as Document)["b"]).isEqualTo(2)
     }
 
     @Test
@@ -301,6 +356,17 @@ class DataIntegrityTest : WithAssertions {
         val statement: Statement = con.createStatement()
         try {
             statement.executeQuery(query)
+        } finally {
+            statement.close()
+        }
+    }
+
+    private fun firstObject(query: String): Any? {
+        val statement: Statement = con.createStatement()
+        try {
+            val resultSet: ResultSet = statement.executeQuery(query)
+            assertThat(resultSet.next()).`as`("a row from: $query").isTrue()
+            return resultSet.getObject(1)
         } finally {
             statement.close()
         }

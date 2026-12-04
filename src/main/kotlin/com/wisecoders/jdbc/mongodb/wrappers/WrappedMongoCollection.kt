@@ -708,7 +708,7 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     private fun toFindOneAndReplaceOptions(options: Map<*, *>): FindOneAndReplaceOptions {
         val result = FindOneAndReplaceOptions()
         result.upsert(options["upsert"] == true)
-        if (options["returnNewDocument"] == true) {
+        if (options["returnNewDocument"] == true || options["returnDocument"] == "after") {
             result.returnDocument(ReturnDocument.AFTER)
         }
         (options["sort"] as? Map<*, *>)?.let { sort: Map<*, *> -> result.sort(toBson(sort)) }
@@ -808,7 +808,7 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     private fun toFindOneAndUpdateOptions(options: Map<*, *>): FindOneAndUpdateOptions {
         val result = FindOneAndUpdateOptions()
         result.upsert(options["upsert"] == true)
-        if (options["returnNewDocument"] == true) {
+        if (options["returnNewDocument"] == true || options["returnDocument"] == "after") {
             result.returnDocument(ReturnDocument.AFTER)
         }
         (options["sort"] as? Map<*, *>)?.let { sort: Map<*, *> -> result.sort(toBson(sort)) }
