@@ -25,7 +25,7 @@ class DataIntegrityTest : WithAssertions {
     fun setUp() {
         Class.forName("com.wisecoders.jdbc.mongodb.JdbcDriver")
         con = DriverManager.getConnection(URL, null, null)
-        for (collection in listOf("fix_null", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids")) {
+        for (collection in listOf("fix_null", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx")) {
             execute("local.$collection.drop()")
         }
     }
@@ -143,10 +143,88 @@ class DataIntegrityTest : WithAssertions {
     }
 
     @Test
+    fun `replaceOne with upsert inserts when nothing matches`() {
+        execute("local.fix_rep.replaceOne({name:'missing'},{name:'missing', b:1},{upsert:true})")
+
+        assertThat(countRows("local.fix_rep.find({name:'missing', b:1})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `createIndexes accepts plain key documents`() {
+        execute("local.fix_idx.insertOne({name:'a'})")
+
+        execute("local.fix_idx.createIndexes([{name:1}])")
+
+        assertThat(countRows("local.fix_idx.listIndexes()")).isEqualTo(2)
+    }
+
+    @Test
+    fun `executeUpdate saves an edited document that has an _id`() {
+        execute("local.fix_save.insertOne({_id:1, name:'original'})")
+
+        val updated: Int = executeUpdate("UPDATE client.getDatabase('local').fix_save", Document("_id", 1).append("name", "edited"))
+
+        assertThat(updated).isEqualTo(1)
+        assertThat(countRows("local.fix_save.find({_id:1, name:'edited'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `executeUpdate saves a document whose _id is a 24 character hex string`() {
+        execute("local.fix_save.insertOne({_id:'0123456789abcdef01234567', name:'original'})")
+
+        executeUpdate(
+            "UPDATE client.getDatabase('local').fix_save",
+            Document("_id", "0123456789abcdef01234567").append("name", "edited"),
+        )
+
+        assertThat(countRows("local.fix_save.find({_id:'0123456789abcdef01234567', name:'edited'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `executeUpdate reports no row when the document to delete is missing`() {
+        execute("local.fix_save.insertOne({_id:1, name:'kept'})")
+
+        val deleted: Int = executeUpdate("DELETE FROM client.getDatabase('local').fix_save", Document("_id", 404))
+
+        assertThat(deleted).isEqualTo(0)
+        assertThat(countRows("local.fix_save.find()")).isEqualTo(1)
+    }
+
+    @Test
+    fun `executeUpdate reports the deleted row`() {
+        execute("local.fix_save.insertOne({_id:1, name:'deleted'})")
+
+        val deleted: Int = executeUpdate("DELETE FROM client.getDatabase('local').fix_save", Document("_id", 1))
+
+        assertThat(deleted).isEqualTo(1)
+        assertThat(countRows("local.fix_save.find()")).isEqualTo(0)
+    }
+
+    @Test
     fun `a short hex id string is inserted as a string`() {
         execute("local.fix_ids.insertOne({_id:'beef', name:'short'})")
 
         assertThat(countRows("local.fix_ids.find({_id:'beef'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `a 24 character hex id string is found by the string`() {
+        execute("local.fix_ids.insertOne({_id:'0123456789abcdef01234567', name:'hex'})")
+
+        assertThat(countRows("local.fix_ids.find({_id:'0123456789abcdef01234567'})")).isEqualTo(1)
+    }
+
+    private fun executeUpdate(
+        sql: String,
+        document: Document,
+    ): Int {
+        val preparedStatement: PreparedStatement = con.prepareStatement(sql)
+        try {
+            preparedStatement.setObject(1, document)
+            return preparedStatement.executeUpdate()
+        } finally {
+            preparedStatement.close()
+        }
     }
 
     private fun execute(query: String) {

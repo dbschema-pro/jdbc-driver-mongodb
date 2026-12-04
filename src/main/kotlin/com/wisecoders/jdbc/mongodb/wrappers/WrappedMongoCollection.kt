@@ -8,7 +8,6 @@ import com.mongodb.WriteConcern
 import com.mongodb.bulk.BulkWriteResult
 import com.mongodb.client.AggregateIterable
 import com.mongodb.client.ChangeStreamIterable
-import com.mongodb.client.ClientSession
 import com.mongodb.client.DistinctIterable
 import com.mongodb.client.ListIndexesIterable
 import com.mongodb.client.MapReduceIterable
@@ -178,28 +177,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun count(clientSession: ClientSession): Long {
-        return mongoCollection.countDocuments(clientSession)
-    }
-
-
-    fun count(
-        clientSession: ClientSession,
-        filter: Map<*, *>?
-    ): Long {
-        return mongoCollection.countDocuments(clientSession, toBson(filter))
-    }
-
-
-    fun count(
-        clientSession: ClientSession,
-        filter: Map<*, *>?,
-        options: CountOptions
-    ): Long {
-        return mongoCollection.countDocuments(clientSession, toBson(filter), options)
-    }
-
-
     fun countDocuments(): Long {
         return mongoCollection.countDocuments()
     }
@@ -215,28 +192,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         options: CountOptions
     ): Long {
         return mongoCollection.countDocuments(toBson(filter), options)
-    }
-
-
-    fun countDocuments(clientSession: ClientSession): Long {
-        return mongoCollection.countDocuments(clientSession)
-    }
-
-
-    fun countDocuments(
-        clientSession: ClientSession,
-        filter: Map<*, *>?
-    ): Long {
-        return mongoCollection.countDocuments(clientSession, toBson(filter))
-    }
-
-
-    fun countDocuments(
-        clientSession: ClientSession,
-        filter: Map<*, *>?,
-        options: CountOptions
-    ): Long {
-        return mongoCollection.countDocuments(clientSession, toBson(filter), options)
     }
 
 
@@ -271,41 +226,11 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun distinct(
-        clientSession: ClientSession,
-        fieldName: String,
-        aClass: Class<Any>
-    ): DistinctIterable<*> {
-        return mongoCollection.distinct(clientSession, fieldName, aClass)
-    }
-
-
-    fun distinct(
-        clientSession: ClientSession,
-        fieldName: String,
-        filter: Map<*, *>?,
-        aClass: Class<Any>
-    ): DistinctIterable<*> {
-        return mongoCollection.distinct<Any>(clientSession, fieldName, toBson(filter), aClass)
-    }
-
-
     private fun countDocumentsServerSide(filter: Bson?): Long {
         return if (filter == null) {
             mongoCollection.countDocuments()
         } else {
             mongoCollection.countDocuments(filter)
-        }
-    }
-
-    private fun countDocumentsServerSide(
-        clientSession: ClientSession,
-        filter: Bson?,
-    ): Long {
-        return if (filter == null) {
-            mongoCollection.countDocuments(clientSession)
-        } else {
-            mongoCollection.countDocuments(clientSession, filter)
         }
     }
 
@@ -346,51 +271,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun find(clientSession: ClientSession): WrappedFindIterable<*> {
-        return WrappedFindIterable(
-            mongoCollection.find(clientSession),
-            { filterBson: Bson? -> countDocumentsServerSide(clientSession, filterBson) },
-        )
-    }
-
-
-    fun find(
-        clientSession: ClientSession,
-        aClass: Class<Any>
-    ): WrappedFindIterable<*> {
-        return WrappedFindIterable(
-            mongoCollection.find(clientSession, aClass),
-            { filterBson: Bson? -> countDocumentsServerSide(clientSession, filterBson) },
-        )
-    }
-
-
-    fun find(
-        clientSession: ClientSession,
-        filter: Map<*, *>?
-    ): WrappedFindIterable<*> {
-        val filterBson: Bson = toBson(filter)
-        return WrappedFindIterable(
-            mongoCollection.find(clientSession, filterBson),
-            { queryFilter: Bson? -> countDocumentsServerSide(clientSession, queryFilter) },
-            filterBson,
-        )
-    }
-
-
-    fun find(
-        clientSession: ClientSession,
-        filter: Map<*, *>?,
-        aClass: Class<Any>
-    ): WrappedFindIterable<*> {
-        val filterBson: Bson = toBson(filter)
-        return WrappedFindIterable(
-            mongoCollection.find<Any?>(clientSession, filterBson, aClass),
-            { queryFilter: Bson? -> countDocumentsServerSide(clientSession, queryFilter) },
-            filterBson,
-        )
-    }
-
     //
     fun findOne(): TDocument? {
         return WrappedFindIterable(mongoCollection.find()).first()
@@ -421,35 +301,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         return WrappedFindIterable(mongoCollection.find(toBson(filter), aClass)).first()
     }
 
-
-    fun findOne(clientSession: ClientSession): TDocument? {
-        return WrappedFindIterable(mongoCollection.find(clientSession)).first()
-    }
-
-
-    fun findOne(
-        clientSession: ClientSession,
-        aClass: Class<TDocument>
-    ): TDocument? {
-        return WrappedFindIterable(mongoCollection.find(clientSession, aClass)).first()
-    }
-
-
-    fun findOne(
-        clientSession: ClientSession,
-        filter: Map<*, *>?
-    ): TDocument? {
-        return WrappedFindIterable(mongoCollection.find(clientSession, toBson(filter))).first()
-    }
-
-
-    fun findOne(
-        clientSession: ClientSession,
-        filter: Map<*, *>?,
-        aClass: Class<TDocument>
-    ): TDocument? {
-        return WrappedFindIterable<TDocument>(mongoCollection.find(clientSession, toBson(filter), aClass)).first()
-    }
 
     fun aggregate(pipeline: List<*>?): AggregateIterable<*> {
         return mongoCollection.aggregate(toList(pipeline))
@@ -506,23 +357,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun aggregate(
-        clientSession: ClientSession,
-        pipeline: List<*>?
-    ): AggregateIterable<*> {
-        return mongoCollection.aggregate(clientSession, toList(pipeline))
-    }
-
-
-    fun aggregate(
-        clientSession: ClientSession,
-        pipeline: List<*>?,
-        aClass: Class<Any>
-    ): AggregateIterable<*> {
-        return mongoCollection.aggregate<Any>(clientSession, toList(pipeline), aClass)
-    }
-
-
     fun watch(): ChangeStreamIterable<*> {
         return mongoCollection.watch()
     }
@@ -543,36 +377,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         aClass: Class<Any>
     ): ChangeStreamIterable<*> {
         return mongoCollection.watch(pipeline, aClass)
-    }
-
-
-    fun watch(clientSession: ClientSession): ChangeStreamIterable<*> {
-        return mongoCollection.watch(clientSession)
-    }
-
-
-    fun watch(
-        clientSession: ClientSession,
-        aClass: Class<Any>
-    ): ChangeStreamIterable<*> {
-        return mongoCollection.watch<Any>(clientSession, aClass)
-    }
-
-
-    fun watch(
-        clientSession: ClientSession,
-        pipeline: List<Bson>
-    ): ChangeStreamIterable<*> {
-        return mongoCollection.watch(clientSession, pipeline)
-    }
-
-
-    fun watch(
-        clientSession: ClientSession,
-        pipeline: List<Bson>,
-        aClass: Class<Any>
-    ): ChangeStreamIterable<*> {
-        return mongoCollection.watch<Any>(clientSession, pipeline, aClass)
     }
 
 
@@ -600,25 +404,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun mapReduce(
-        clientSession: ClientSession,
-        mapFunction: String,
-        reduceFunction: String
-    ): MapReduceIterable<*> {
-        return mongoCollection.mapReduce(clientSession, mapFunction, reduceFunction)
-    }
-
-
-    fun mapReduce(
-        clientSession: ClientSession,
-        mapFunction: String,
-        reduceFunction: String,
-        aClass: Class<Any>
-    ): MapReduceIterable<*> {
-        return mongoCollection.mapReduce(clientSession, mapFunction, reduceFunction, aClass)
-    }
-
-
     fun bulkWrite(requests: MutableList<WriteModel<TDocument>>): BulkWriteResult {
         return mongoCollection.bulkWrite(requests)
     }
@@ -632,23 +417,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun bulkWrite(
-        clientSession: ClientSession,
-        requests: List<WriteModel<TDocument>>
-    ): BulkWriteResult {
-        return mongoCollection.bulkWrite(clientSession, requests)
-    }
-
-
-    fun bulkWrite(
-        clientSession: ClientSession,
-        requests: List<WriteModel<TDocument>>,
-        options: BulkWriteOptions
-    ): BulkWriteResult {
-        return mongoCollection.bulkWrite(clientSession, requests, options)
-    }
-
-
     fun insertOne(input: Map<*, *>) {
         mongoCollection.insertOne(toDocument(input))
     }
@@ -658,23 +426,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         options: InsertOneOptions
     ) {
         mongoCollection.insertOne(toDocument(input), options)
-    }
-
-
-    fun insertOne(
-        clientSession: ClientSession,
-        input: Map<*, *>
-    ) {
-        mongoCollection.insertOne(clientSession, toDocument(input))
-    }
-
-
-    fun insertOne(
-        clientSession: ClientSession,
-        input: Map<*, *>,
-        options: InsertOneOptions
-    ) {
-        mongoCollection.insertOne(clientSession, toDocument(input), options)
     }
 
 
@@ -737,23 +488,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun insertMany(
-        clientSession: ClientSession,
-        list: List<*>?
-    ) {
-        mongoCollection.insertMany(clientSession, toDocuments(list))
-    }
-
-
-    fun insertMany(
-        clientSession: ClientSession,
-        list: List<*>?,
-        options: InsertManyOptions?
-    ) {
-        mongoCollection.insertMany(clientSession, toDocuments(list), options ?: InsertManyOptions())
-    }
-
-
     fun deleteOne(filter: Map<*, *>?): DeleteResult {
         return mongoCollection.deleteOne(toBson(filter))
     }
@@ -766,22 +500,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         return mongoCollection.deleteOne(toBson(filter), options)
     }
 
-
-    fun deleteOne(
-        clientSession: ClientSession,
-        filter: Map<*, *>?
-    ): DeleteResult {
-        return mongoCollection.deleteOne(clientSession, toBson(filter))
-    }
-
-
-    fun deleteOne(
-        clientSession: ClientSession,
-        filter: Map<*, *>?,
-        options: DeleteOptions
-    ): DeleteResult {
-        return mongoCollection.deleteOne(clientSession, toBson(filter), options)
-    }
 
     fun remove(filter: Map<*, *>?): DeleteResult {
         return mongoCollection.deleteMany(toBson(filter))
@@ -800,28 +518,20 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun deleteMany(
-        clientSession: ClientSession,
-        filter: Map<*, *>?
-    ): DeleteResult {
-        return mongoCollection.deleteMany(clientSession, toBson(filter))
-    }
-
-
-    fun deleteMany(
-        clientSession: ClientSession,
-        filter: Map<*, *>?,
-        options: DeleteOptions
-    ): DeleteResult {
-        return mongoCollection.deleteMany(clientSession, toBson(filter), options)
-    }
-
-
     fun replaceOne(
         filter: Map<*, *>?,
         replacement: Map<*, *>
     ): UpdateResult {
         return mongoCollection.replaceOne(toBson(filter), toDocument(replacement))
+    }
+
+
+    fun replaceOne(
+        filter: Map<*, *>?,
+        replacement: Map<*, *>,
+        options: Map<*, *>,
+    ): UpdateResult {
+        return mongoCollection.replaceOne(toBson(filter), toDocument(replacement), ReplaceOptions().upsert(options["upsert"] == true))
     }
 
 
@@ -840,36 +550,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         replaceOptions: ReplaceOptions?
     ): UpdateResult {
         return mongoCollection.replaceOne(orEmpty(filter), toReplacementDocument(replacement), replaceOptions ?: ReplaceOptions())
-    }
-
-
-    fun replaceOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        replacement: Any?
-    ): UpdateResult {
-        return mongoCollection.replaceOne(clientSession, orEmpty(filter), toReplacementDocument(replacement))
-    }
-
-
-    fun replaceOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        replacement: Any?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult {
-        val replaceOptions = ReplaceOptions().upsert(updateOptions?.isUpsert ?: false)
-        return mongoCollection.replaceOne(clientSession, orEmpty(filter), toReplacementDocument(replacement), replaceOptions)
-    }
-
-
-    fun replaceOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        replacement: Any?,
-        replaceOptions: ReplaceOptions?
-    ): UpdateResult {
-        return mongoCollection.replaceOne(clientSession, orEmpty(filter), toReplacementDocument(replacement), replaceOptions ?: ReplaceOptions())
     }
 
 
@@ -904,25 +584,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
 
     fun updateOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: Bson?
-    ): UpdateResult {
-        return mongoCollection.updateOne(clientSession, orEmpty(filter), orEmpty(update))
-    }
-
-
-    fun updateOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: Bson?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult {
-        return mongoCollection.updateOne(clientSession, orEmpty(filter), orEmpty(update), updateOptions ?: UpdateOptions())
-    }
-
-
-    fun updateOne(
         filter: Bson?,
         update: List<*>?
     ): UpdateResult {
@@ -936,25 +597,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         updateOptions: UpdateOptions?
     ): UpdateResult {
         return mongoCollection.updateOne(orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
-    }
-
-
-    fun updateOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: List<*>?
-    ): UpdateResult {
-        return mongoCollection.updateOne(clientSession, orEmpty(filter), toBsonPipeline(update))
-    }
-
-
-    fun updateOne(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: List<*>?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult {
-        return mongoCollection.updateOne(clientSession, orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
     }
 
 
@@ -997,49 +639,11 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
 
     fun updateMany(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: Bson?
-    ): UpdateResult {
-        return mongoCollection.updateMany(clientSession, orEmpty(filter), orEmpty(update))
-    }
-
-
-    fun updateMany(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: Bson?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult {
-        return mongoCollection.updateMany(clientSession, orEmpty(filter), orEmpty(update), updateOptions ?: UpdateOptions())
-    }
-
-
-    fun updateMany(
         filter: Bson?,
         update: List<*>?,
         updateOptions: UpdateOptions?
     ): UpdateResult {
         return mongoCollection.updateMany(orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
-    }
-
-
-    fun updateMany(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: List<*>?
-    ): UpdateResult {
-        return mongoCollection.updateMany(clientSession, orEmpty(filter), toBsonPipeline(update))
-    }
-
-
-    fun updateMany(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: List<*>?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult {
-        return mongoCollection.updateMany(clientSession, orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
     }
 
 
@@ -1064,23 +668,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         (options["sort"] as? Map<*, *>)?.let { sort: Map<*, *> -> deleteOptions.sort(toBson(sort)) }
         (options["projection"] as? Map<*, *>)?.let { projection: Map<*, *> -> deleteOptions.projection(toBson(projection)) }
         return mongoCollection.findOneAndDelete(toBson(filter), deleteOptions)
-    }
-
-
-    fun findOneAndDelete(
-        clientSession: ClientSession,
-        filter: Bson?
-    ): Any? {
-        return mongoCollection.findOneAndDelete(clientSession, orEmpty(filter))
-    }
-
-
-    fun findOneAndDelete(
-        clientSession: ClientSession,
-        filter: Bson?,
-        options: FindOneAndDeleteOptions?
-    ): Any? {
-        return mongoCollection.findOneAndDelete(clientSession, orEmpty(filter), options ?: FindOneAndDeleteOptions())
     }
 
 
@@ -1115,25 +702,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         options: FindOneAndReplaceOptions?
     ): Any? {
         return mongoCollection.findOneAndReplace(orEmpty(filter), toReplacementDocument(replacement), options ?: FindOneAndReplaceOptions())
-    }
-
-
-    fun findOneAndReplace(
-        clientSession: ClientSession,
-        filter: Bson?,
-        replacement: Any?
-    ): Any? {
-        return mongoCollection.findOneAndReplace(clientSession, orEmpty(filter), toReplacementDocument(replacement))
-    }
-
-
-    fun findOneAndReplace(
-        clientSession: ClientSession,
-        filter: Bson?,
-        replacement: Any?,
-        options: FindOneAndReplaceOptions?
-    ): Any? {
-        return mongoCollection.findOneAndReplace(clientSession, orEmpty(filter), toReplacementDocument(replacement), options ?: FindOneAndReplaceOptions())
     }
 
 
@@ -1221,25 +789,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
 
     fun findOneAndUpdate(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: Bson?
-    ): Any? {
-        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), orEmpty(update))
-    }
-
-
-    fun findOneAndUpdate(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: Bson?,
-        options: FindOneAndUpdateOptions?
-    ): Any? {
-        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), orEmpty(update), options ?: FindOneAndUpdateOptions())
-    }
-
-
-    fun findOneAndUpdate(
         filter: Bson?,
         update: List<*>?
     ): Any? {
@@ -1253,25 +802,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         options: FindOneAndUpdateOptions?
     ): Any? {
         return mongoCollection.findOneAndUpdate(orEmpty(filter), toBsonPipeline(update), options ?: FindOneAndUpdateOptions())
-    }
-
-
-    fun findOneAndUpdate(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: List<*>?
-    ): Any? {
-        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), toBsonPipeline(update))
-    }
-
-
-    fun findOneAndUpdate(
-        clientSession: ClientSession,
-        filter: Bson?,
-        update: List<*>?,
-        options: FindOneAndUpdateOptions?
-    ): Any? {
-        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), toBsonPipeline(update), options ?: FindOneAndUpdateOptions())
     }
 
 
@@ -1289,11 +819,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
     fun drop() {
         mongoCollection.drop()
-    }
-
-
-    fun drop(clientSession: ClientSession) {
-        mongoCollection.drop(clientSession)
     }
 
 
@@ -1337,25 +862,10 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         return mongoCollection.createIndex(toBson(keys), indexOptions)
     }
 
-    fun createIndex(
-        clientSession: ClientSession,
-        keys: Bson?
-    ): String {
-        return mongoCollection.createIndex(clientSession, orEmpty(keys))
-    }
-
-
-    fun createIndex(
-        clientSession: ClientSession,
-        keys: Bson?,
-        indexOptions: IndexOptions?
-    ): String {
-        return mongoCollection.createIndex(clientSession, orEmpty(keys), indexOptions ?: IndexOptions())
-    }
-
-
-    fun createIndexes(indexes: List<IndexModel>): List<String> {
-        return mongoCollection.createIndexes(indexes)
+    fun createIndexes(
+        indexes: List<*>?,
+    ): List<String> {
+        return mongoCollection.createIndexes(toIndexModels(indexes))
     }
 
 
@@ -1364,23 +874,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         createIndexOptions: CreateIndexOptions?
     ): List<String> {
         return mongoCollection.createIndexes(toIndexModels(indexes), createIndexOptions ?: CreateIndexOptions())
-    }
-
-
-    fun createIndexes(
-        clientSession: ClientSession,
-        indexes: List<*>?
-    ): List<String> {
-        return mongoCollection.createIndexes(clientSession, toIndexModels(indexes))
-    }
-
-
-    fun createIndexes(
-        clientSession: ClientSession,
-        indexes: List<*>?,
-        createIndexOptions: CreateIndexOptions?
-    ): List<String> {
-        return mongoCollection.createIndexes(clientSession, toIndexModels(indexes), createIndexOptions ?: CreateIndexOptions())
     }
 
 
@@ -1417,19 +910,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun listIndexes(clientSession: ClientSession): ListIndexesIterable<Document> {
-        return mongoCollection.listIndexes(clientSession)
-    }
-
-
-    fun listIndexes(
-        clientSession: ClientSession,
-        aClass: Class<Any>
-    ): ListIndexesIterable<*> {
-        return mongoCollection.listIndexes<Any>(clientSession, aClass)
-    }
-
-
     fun dropIndex(indexName: String) {
         mongoCollection.dropIndex(indexName)
     }
@@ -1456,60 +936,13 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun dropIndex(
-        clientSession: ClientSession,
-        indexName: String
-    ) {
-        mongoCollection.dropIndex(clientSession, indexName)
-    }
-
-
-    fun dropIndex(
-        clientSession: ClientSession,
-        keys: Bson?
-    ) {
-        mongoCollection.dropIndex(clientSession, orEmpty(keys))
-    }
-
-
-    fun dropIndex(
-        clientSession: ClientSession,
-        indexName: String,
-        dropIndexOptions: DropIndexOptions?
-    ) {
-        mongoCollection.dropIndex(clientSession, indexName, dropIndexOptions ?: DropIndexOptions())
-    }
-
-
-    fun dropIndex(
-        clientSession: ClientSession,
-        keys: Bson?,
-        dropIndexOptions: DropIndexOptions?
-    ) {
-        mongoCollection.dropIndex(clientSession, orEmpty(keys), dropIndexOptions ?: DropIndexOptions())
-    }
-
-
     fun dropIndexes() {
         mongoCollection.dropIndexes()
     }
 
 
-    fun dropIndexes(clientSession: ClientSession) {
-        mongoCollection.dropIndexes(clientSession)
-    }
-
-
     fun dropIndexes(dropIndexOptions: DropIndexOptions?) {
         mongoCollection.dropIndexes(dropIndexOptions ?: DropIndexOptions())
-    }
-
-
-    fun dropIndexes(
-        clientSession: ClientSession,
-        dropIndexOptions: DropIndexOptions?
-    ) {
-        mongoCollection.dropIndexes(clientSession, dropIndexOptions ?: DropIndexOptions())
     }
 
 
@@ -1527,23 +960,6 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         renameCollectionOptions: RenameCollectionOptions?
     ) {
         mongoCollection.renameCollection(newCollectionNamespace, renameCollectionOptions ?: RenameCollectionOptions())
-    }
-
-
-    fun renameCollection(
-        clientSession: ClientSession,
-        newCollectionNamespace: MongoNamespace
-    ) {
-        mongoCollection.renameCollection(clientSession, newCollectionNamespace)
-    }
-
-
-    fun renameCollection(
-        clientSession: ClientSession,
-        newCollectionNamespace: MongoNamespace,
-        renameCollectionOptions: RenameCollectionOptions?
-    ) {
-        mongoCollection.renameCollection(clientSession, newCollectionNamespace, renameCollectionOptions ?: RenameCollectionOptions())
     }
 
 

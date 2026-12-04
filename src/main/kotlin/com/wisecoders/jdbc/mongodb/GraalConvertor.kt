@@ -3,7 +3,6 @@ package com.wisecoders.jdbc.mongodb
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.mongodb.BasicDBObject
 import org.bson.conversions.Bson
-import org.bson.types.ObjectId
 
 /**
  * Licensed under [CC BY-ND 4.0 DEED](https://creativecommons.org/licenses/by-nd/4.0/deed.en),
@@ -52,16 +51,17 @@ object GraalConvertor {
     }
 
     /**
-     * Recursively converts a map, handling arrays and ObjectIds. Null values are kept:
-     * dropping them would turn a filter like `{field: null}` into a match-everything filter.
+     * Recursively converts a map, handling arrays. Null values are kept: dropping them would turn
+     * a filter like `{field: null}` into a match-everything filter. A string `_id` stays a string,
+     * as in mongosh, even where it looks like an ObjectId; `ObjectId("…")` makes an ObjectId.
      */
     fun convertMap(map: Map<*, *>): Map<String, Any?> {
         val result: MutableMap<String, Any?> = mutableMapOf()
         for ((key, value) in map) {
-            when {
-                value is Map<*, *> -> result[key!! as String] = convertMapValue(value)
-                key == "_id" && value is String && ObjectId.isValid(value) -> result["_id"] = ObjectId(value)
-                else -> result[key!! as String] = value
+            result[key!! as String] = if (value is Map<*, *>) {
+                convertMapValue(value)
+            } else {
+                value
             }
         }
         return result

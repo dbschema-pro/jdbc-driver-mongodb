@@ -61,13 +61,29 @@ class GraalConvertorTest : WithAssertions {
     }
 
     @Nested
-    inner class ObjectIdHeuristic {
+    inner class StringIds {
 
         @Test
-        fun `a 24 character hex id string becomes an ObjectId`() {
+        fun `a 24 character hex id string stays a string like in mongosh`() {
             val result = GraalConvertor.convertMap(mapOf("_id" to "5facdca7fea0441ab001f51d"))
 
-            assertThat(result["_id"]).isEqualTo(ObjectId("5facdca7fea0441ab001f51d"))
+            assertThat(result).containsEntry("_id", "5facdca7fea0441ab001f51d")
+        }
+
+        @Test
+        fun `a nested 24 character hex id string stays a string`() {
+            val result = GraalConvertor.convertMap(mapOf("ref" to mapOf("_id" to "abcdefabcdefabcdefabcdef")))
+
+            assertThat(result["ref"]).isEqualTo(mapOf("_id" to "abcdefabcdefabcdefabcdef"))
+        }
+
+        @Test
+        fun `an ObjectId id stays an ObjectId`() {
+            val id = ObjectId("5facdca7fea0441ab001f51d")
+
+            val result = GraalConvertor.convertMap(mapOf("_id" to id))
+
+            assertThat(result).containsEntry("_id", id)
         }
 
         @Test

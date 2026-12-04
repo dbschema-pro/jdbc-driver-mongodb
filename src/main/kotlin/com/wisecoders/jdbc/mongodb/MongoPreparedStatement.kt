@@ -3,6 +3,7 @@ package com.wisecoders.jdbc.mongodb
 import com.mongodb.client.AggregateIterable
 import com.mongodb.client.MongoIterable
 import com.mongodb.client.model.ReplaceOptions
+import com.mongodb.client.result.UpdateResult
 import com.wisecoders.common_jdbc.jvm.result_set.ArrayResultSet
 import com.wisecoders.common_jdbc.jvm.result_set.ObjectAsResultSet
 import com.wisecoders.common_jdbc.jvm.result_set.OkResultSet
@@ -279,16 +280,20 @@ class MongoPreparedStatement : PreparedStatement {
                     val collection = getCollectionMandatory(matcher.group(1))
                     if (id == null) {
                         collection.insertOne(documentParam!!)
-                    } else {
-                        collection.replaceOne(Document("_id", id), documentParam, ReplaceOptions().upsert(true))
+                        return 1
                     }
-                    return 1
+                    val result: UpdateResult =
+                        collection.replaceOne(Document("_id", id), documentParam, ReplaceOptions().upsert(true))
+                    return if (result.upsertedId != null) {
+                        1
+                    } else {
+                        result.matchedCount.toInt()
+                    }
                 }
                 matcher = PATTERN_DELETE.matcher(sql)
                 if (matcher.matches()) {
                     val collection = getCollectionMandatory(matcher.group(1))
-                    collection.deleteOne((Document().append("_id", id)))
-                    return 1
+                    return collection.deleteOne((Document().append("_id", id))).deletedCount.toInt()
                 }
             }
         }
