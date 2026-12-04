@@ -51,51 +51,39 @@ object GraalConvertor {
     }
 
     /**
-     * Recursively converts a map, handling arrays. Null values are kept: dropping them would turn
-     * a filter like `{field: null}` into a match-everything filter. A string `_id` stays a string,
-     * as in mongosh, even where it looks like an ObjectId; `ObjectId("…")` makes an ObjectId.
+     * Recursively converts a map and the maps and lists inside it. Null values are kept: dropping
+     * them would turn a filter like `{field: null}` into a match-everything filter. A string `_id`
+     * stays a string, as in mongosh, even where it looks like an ObjectId; `ObjectId("…")` makes an
+     * ObjectId.
      */
-    fun convertMap(map: Map<*, *>): Map<String, Any?> {
+    fun convertMap(
+        map: Map<*, *>,
+    ): Map<String, Any?> {
         val result: MutableMap<String, Any?> = mutableMapOf()
         for ((key, value) in map) {
-            result[key!! as String] = if (value is Map<*, *>) {
-                convertMapValue(value)
-            } else {
-                value
-            }
+            result[key!! as String] = convertValue(value)
         }
         return result
     }
 
-    private fun convertMapValue(value: Map<*, *>): Any {
-        return if (mapIsArray(value)) {
-            mapToArray(value)
-        } else {
-            convertMap(value)
+    /**
+     * A nested JS array reaches Java as a `List` and a nested JS object as a `Map`, so a nested
+     * `Map` is always an object, even where its keys look like array indexes.
+     */
+    private fun convertValue(
+        value: Any?,
+    ): Any? {
+        return when (value) {
+            is Map<*, *> -> convertMap(value)
+            is List<*> -> value.map { element: Any? -> convertValue(element) }
+            else -> value
         }
     }
 
     /**
-     * Checks if a map represents an array-like structure (indexed by stringified integers).
+     * Checks if a map represents an array-like structure (indexed by stringified integers). A JS
+     * array takes that shape only where it is itself passed to a parameter declared as `Map`.
      */
     private fun mapIsArray(map: Map<*, *>): Boolean =
         map.isNotEmpty() && map.containsKey("0")
-
-    /**
-     * Converts a map with numeric string keys into a list.
-     */
-    private fun mapToArray(map: Map<*, *>): List<Any?> {
-        val array: MutableList<Any?> = mutableListOf()
-        var i = 0
-        while (map.containsKey("$i")) {
-            val obj = map["$i"]
-            array += if (obj is Map<*, *>) {
-                convertMapValue(obj)
-            } else {
-                obj
-            }
-            i++
-        }
-        return array
-    }
 }

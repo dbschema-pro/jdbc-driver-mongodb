@@ -3,6 +3,8 @@ package com.wisecoders.jdbc.mongodb
 import com.mongodb.BasicDBObject
 import org.assertj.core.api.WithAssertions
 import org.bson.types.ObjectId
+import org.graalvm.polyglot.Context
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 
@@ -35,28 +37,62 @@ class GraalConvertorTest : WithAssertions {
         }
     }
 
+    /**
+     * Each case hands a JS object literal to a Java method taking a `Map`, as the query editor's
+     * statements do, so the values reach [GraalConvertor.convertMap] in the shape GraalJS gives them.
+     */
     @Nested
-    inner class Arrays {
+    inner class ValuesFromJs {
+
+        private val context: Context = Context.newBuilder("js").allowAllAccess(true).build()
+
+        @AfterEach
+        fun closeContext() {
+            context.close()
+        }
+
+        @Test
+        fun `a nested object with a key named 0 stays an object`() {
+            val result = convertJs("""{doc:{"0":"a", name:"x"}}""")
+
+            assertThat(result["doc"]).isEqualTo(mapOf("0" to "a", "name" to "x"))
+        }
+
+        @Test
+        fun `a nested object keyed only by consecutive indexes stays an object`() {
+            val result = convertJs("""{deep:{"0":"a", "1":"b"}}""")
+
+            assertThat(result["deep"]).isEqualTo(mapOf("0" to "a", "1" to "b"))
+        }
 
         @Test
         fun `an array keeps elements after a null instead of truncating`() {
-            val result = GraalConvertor.convertMap(mapOf("tags" to mapOf("0" to 1, "1" to null, "2" to 3)))
+            val result = convertJs("{tags:[1, null, 3]}")
 
             assertThat(result["tags"]).isEqualTo(listOf(1, null, 3))
         }
 
         @Test
         fun `a nested array stays an array instead of becoming a document`() {
-            val result = GraalConvertor.convertMap(mapOf("matrix" to mapOf("0" to mapOf("0" to 1, "1" to 2))))
+            val result = convertJs("{matrix:[[1, 2]]}")
 
             assertThat(result["matrix"]).isEqualTo(listOf(listOf(1, 2)))
         }
 
         @Test
-        fun `an array of documents converts each element`() {
-            val result = GraalConvertor.convertMap(mapOf("items" to mapOf("0" to mapOf("name" to "first"))))
+        fun `an object inside an array keeps its key named 0`() {
+            val result = convertJs("""{docs:[{"0":"in-array", k:1}]}""")
 
-            assertThat(result["items"]).isEqualTo(listOf(mapOf("name" to "first")))
+            assertThat(result["docs"]).isEqualTo(listOf(mapOf("0" to "in-array", "k" to 1)))
+        }
+
+        private fun convertJs(
+            jsObject: String,
+        ): Map<String, Any?> {
+            val receiver = MapReceiver()
+            context.getBindings("js").putMember("receiver", receiver)
+            context.eval("js", "receiver.receive($jsObject)")
+            return receiver.converted
         }
     }
 
@@ -98,6 +134,16 @@ class GraalConvertorTest : WithAssertions {
             val result = GraalConvertor.convertMap(mapOf("_id" to "user-42"))
 
             assertThat(result).containsEntry("_id", "user-42")
+        }
+    }
+
+    class MapReceiver {
+        lateinit var converted: Map<String, Any?>
+
+        fun receive(
+            document: Map<*, *>,
+        ) {
+            converted = GraalConvertor.convertMap(document)
         }
     }
 }

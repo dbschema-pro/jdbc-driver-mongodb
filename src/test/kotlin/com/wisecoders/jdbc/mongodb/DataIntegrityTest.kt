@@ -25,7 +25,7 @@ class DataIntegrityTest : WithAssertions {
     fun setUp() {
         Class.forName("com.wisecoders.jdbc.mongodb.JdbcDriver")
         con = DriverManager.getConnection(URL, null, null)
-        for (collection in listOf("fix_null", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx")) {
+        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx")) {
             execute("local.$collection.drop()")
         }
     }
@@ -52,6 +52,13 @@ class DataIntegrityTest : WithAssertions {
         execute("local.fix_null.insertOne({tags:[1,null,3]})")
 
         assertThat(countRows("local.fix_null.find({tags:{\$size:3}})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `an inserted object with a key named 0 keeps its other keys`() {
+        execute("local.fix_obj.insertOne({doc:{'0':'a', name:'x'}})")
+
+        assertThat(countRows("local.fix_obj.find({'doc.name':'x'})")).isEqualTo(1)
     }
 
     @Test
