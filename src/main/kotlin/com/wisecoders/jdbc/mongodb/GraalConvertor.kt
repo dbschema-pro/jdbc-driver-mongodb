@@ -2,7 +2,6 @@ package com.wisecoders.jdbc.mongodb
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.mongodb.BasicDBObject
-import java.util.regex.Pattern
 import org.bson.conversions.Bson
 import org.bson.types.ObjectId
 
@@ -16,7 +15,6 @@ import org.bson.types.ObjectId
 object GraalConvertor {
 
     private val mapper: ObjectMapper = ObjectMapper()
-    private val HEXADECIMAL_PATTERN: Pattern = Pattern.compile("\\p{XDigit}+")
 
     /**
      * Converts an object into a BSON representation.
@@ -54,26 +52,27 @@ object GraalConvertor {
     }
 
     /**
-     * Recursively converts a map, handling arrays and ObjectIds.
+     * Recursively converts a map, handling arrays and ObjectIds. Null values are kept:
+     * dropping them would turn a filter like `{field: null}` into a match-everything filter.
      */
-    fun convertMap(map: Map<*, *>): Map<String, Any> {
-        val result = mutableMapOf<String, Any>()
+    fun convertMap(map: Map<*, *>): Map<String, Any?> {
+        val result: MutableMap<String, Any?> = mutableMapOf()
         for ((key, value) in map) {
             when {
-                value is Map<*, *> -> {
-                    result[key!! as String] = if (mapIsArray(value)) {
-                        mapToArray(value)
-                    } else {
-                        convertMap(value)
-                    }
-                }
-                key == "_id" && value is String && HEXADECIMAL_PATTERN.matcher(value).matches() -> {
-                    result["_id"] = ObjectId(value)
-                }
-                value != null -> result[key!! as String] = value
+                value is Map<*, *> -> result[key!! as String] = convertMapValue(value)
+                key == "_id" && value is String && ObjectId.isValid(value) -> result["_id"] = ObjectId(value)
+                else -> result[key!! as String] = value
             }
         }
         return result
+    }
+
+    private fun convertMapValue(value: Map<*, *>): Any {
+        return if (mapIsArray(value)) {
+            mapToArray(value)
+        } else {
+            convertMap(value)
+        }
     }
 
     /**
@@ -86,11 +85,15 @@ object GraalConvertor {
      * Converts a map with numeric string keys into a list.
      */
     private fun mapToArray(map: Map<*, *>): List<Any?> {
-        val array = mutableListOf<Any?>()
+        val array: MutableList<Any?> = mutableListOf()
         var i = 0
-        while (true) {
-            val obj = map["$i"] ?: break
-            array += if (obj is Map<*, *>) convertMap(obj) else obj
+        while (map.containsKey("$i")) {
+            val obj = map["$i"]
+            array += if (obj is Map<*, *>) {
+                convertMapValue(obj)
+            } else {
+                obj
+            }
             i++
         }
         return array
