@@ -276,7 +276,7 @@ class MongoPreparedStatement : PreparedStatement {
                 var matcher = PATTERN_UPDATE.matcher(sql)
                 val id = documentParam!!["_id"]
                 if (matcher.matches()) {
-                    val collection = getCollectionMandatory(matcher.group(1), true)
+                    val collection = getCollectionMandatory(matcher.group(1))
                     if (id == null) {
                         collection.insertOne(documentParam!!)
                     } else {
@@ -286,7 +286,7 @@ class MongoPreparedStatement : PreparedStatement {
                 }
                 matcher = PATTERN_DELETE.matcher(sql)
                 if (matcher.matches()) {
-                    val collection = getCollectionMandatory(matcher.group(1), false)
+                    val collection = getCollectionMandatory(matcher.group(1))
                     collection.deleteOne((Document().append("_id", id)))
                     return 1
                 }
@@ -298,31 +298,12 @@ class MongoPreparedStatement : PreparedStatement {
     @Throws(SQLException::class)
     private fun getCollectionMandatory(
         collectionRef: String,
-        createCollectionIfMissing: Boolean,
     ): WrappedMongoCollection<*> {
-        var collectionRef = collectionRef
-        var mongoDatabase: WrappedMongoDatabase? = null
-        val matcherDbIdentifier = PATTERN_DB_IDENTIFIER.matcher(collectionRef)
-        val matcherDbDot = PATTERN_DOT.matcher(collectionRef)
-        if (matcherDbIdentifier.matches()) {
-            mongoDatabase = getDatabase(matcherDbIdentifier.group(1))
-            collectionRef = matcherDbIdentifier.group(2)
-        } else if (matcherDbDot.matches()) {
-            mongoDatabase = getDatabase(matcherDbDot.group(1))
-            collectionRef = matcherDbDot.group(2)
-        }
-        if (mongoDatabase == null) throw SQLException("Cannot find database '$collectionRef'.")
-        val matcherCollectionIdentifier = PATTERN_COLLECTION_IDENTIFIER.matcher(collectionRef)
-        if (matcherCollectionIdentifier.matches()) {
-            collectionRef = matcherDbIdentifier.group(1)
-        }
-        var collection: WrappedMongoCollection<*> = mongoDatabase.getCollection(collectionRef)
-        if (collection == null && createCollectionIfMissing) {
-            mongoDatabase.createCollection(collectionRef)
-            collection = mongoDatabase.getCollection(collectionRef)
-        }
-        if (collection == null) throw SQLException("Cannot find collection '$collectionRef'.")
-        return collection
+        val reference = parseCollectionReference(collectionRef)
+            ?: throw SQLException("Cannot find database '$collectionRef'.")
+        val mongoDatabase = getDatabase(reference.databaseName)
+            ?: throw SQLException("Cannot find database '${reference.databaseName}'.")
+        return mongoDatabase.getCollection(reference.collectionName)
     }
 
     @Throws(SQLException::class)
@@ -963,9 +944,38 @@ class MongoPreparedStatement : PreparedStatement {
             "Allowed statements: update(<dbname>.<collectionName>) or delete(<dbname>.<collectionName>). Before calling this do setObject(0,<dbobject>)."
 
         private val PATTERN_DB_IDENTIFIER: Pattern =
-            Pattern.compile("client\\.getDatabase\\('(.*)'\\).(.*)", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
+            Pattern.compile("client\\.getDatabase\\('([^']*)'\\)\\.(.*)", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
         private val PATTERN_COLLECTION_IDENTIFIER: Pattern =
-            Pattern.compile("getCollection\\('(.*)'\\).(.*)", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
-        private val PATTERN_DOT: Pattern = Pattern.compile("(.*)\\.(.*)", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
+            Pattern.compile("getCollection\\('([^']*)'\\).*", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
+
+        // Non-greedy: the database name ends at the FIRST dot. Database names cannot contain
+        // dots, collection names can.
+        private val PATTERN_DOT: Pattern = Pattern.compile("(.*?)\\.(.*)", Pattern.CASE_INSENSITIVE or Pattern.DOTALL)
+
+        internal fun parseCollectionReference(collectionRef: String): CollectionReference? {
+            val matcherDbIdentifier = PATTERN_DB_IDENTIFIER.matcher(collectionRef)
+            if (matcherDbIdentifier.matches()) {
+                return CollectionReference(matcherDbIdentifier.group(1), stripGetCollection(matcherDbIdentifier.group(2)))
+            }
+            val matcherDbDot = PATTERN_DOT.matcher(collectionRef)
+            if (matcherDbDot.matches()) {
+                return CollectionReference(matcherDbDot.group(1), stripGetCollection(matcherDbDot.group(2)))
+            }
+            return null
+        }
+
+        private fun stripGetCollection(collectionRef: String): String {
+            val matcher = PATTERN_COLLECTION_IDENTIFIER.matcher(collectionRef)
+            return if (matcher.matches()) {
+                matcher.group(1)
+            } else {
+                collectionRef
+            }
+        }
     }
+
+    internal data class CollectionReference(
+        val databaseName: String,
+        val collectionName: String,
+    )
 }
