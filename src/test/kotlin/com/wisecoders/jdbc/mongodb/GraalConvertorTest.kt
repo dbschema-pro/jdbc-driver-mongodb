@@ -2,6 +2,7 @@ package com.wisecoders.jdbc.mongodb
 
 import com.mongodb.BasicDBObject
 import org.assertj.core.api.WithAssertions
+import org.bson.BsonRegularExpression
 import org.bson.types.ObjectId
 import org.graalvm.polyglot.Context
 import org.junit.jupiter.api.AfterEach
@@ -86,6 +87,72 @@ class GraalConvertorTest : WithAssertions {
             assertThat(result["docs"]).isEqualTo(listOf(mapOf("0" to "in-array", "k" to 1)))
         }
 
+        @Test
+        fun `an empty object stays an empty object`() {
+            val result = convertJs("{e:{}}")
+
+            assertThat(result["e"]).isEqualTo(emptyMap<String, Any?>())
+        }
+
+        private fun convertJs(
+            jsObject: String,
+        ): Map<String, Any?> {
+            val receiver = MapReceiver()
+            context.getBindings("js").putMember("receiver", receiver)
+            context.eval("js", "receiver.receive($jsObject)")
+            return receiver.converted
+        }
+    }
+
+    @Nested
+    inner class RegularExpressionsFromJs {
+
+        private val context: Context = Context.newBuilder("js").allowAllAccess(true).build()
+
+        @AfterEach
+        fun closeContext() {
+            context.close()
+        }
+
+        @Test
+        fun `a regular expression literal keeps its pattern and flags`() {
+            val result = convertJs("{r:/ab+c/i}")
+
+            assertThat(result["r"]).isEqualTo(BsonRegularExpression("ab+c", "i"))
+        }
+
+        @Test
+        fun `a regular expression drops the JS-only flags that MongoDB rejects`() {
+            val result = convertJs("{r:/ab+c/gimsy}")
+
+            assertThat(result["r"]).isEqualTo(BsonRegularExpression("ab+c", "ims"))
+        }
+
+        @Test
+        fun `a regular expression inside a filter operator keeps its pattern`() {
+            val result = convertJs("{s:{\$not:/ab+c/}}")
+
+            assertThat(result["s"]).isEqualTo(mapOf("\$not" to BsonRegularExpression("ab+c", "")))
+        }
+
+        @Test
+        fun `a regular expression inside an array keeps its pattern`() {
+            val result = convertJs("{s:{\$in:[/^x/, /bb/]}}")
+
+            assertThat(result["s"]).isEqualTo(
+                mapOf("\$in" to listOf(BsonRegularExpression("^x", ""), BsonRegularExpression("bb", ""))),
+            )
+        }
+
+        @Test
+        fun `a regular expression as the whole filter is rejected instead of matching everything`() {
+            val receiver = MapReceiver()
+            context.getBindings("js").putMember("receiver", receiver)
+
+            assertThatThrownBy { context.eval("js", "receiver.receiveFilter(/^a/)") }
+                .hasMessageContaining("regular expression")
+        }
+
         private fun convertJs(
             jsObject: String,
         ): Map<String, Any?> {
@@ -144,6 +211,12 @@ class GraalConvertorTest : WithAssertions {
             document: Map<*, *>,
         ) {
             converted = GraalConvertor.convertMap(document)
+        }
+
+        fun receiveFilter(
+            filter: Map<*, *>,
+        ) {
+            GraalConvertor.toBson(filter)
         }
     }
 }

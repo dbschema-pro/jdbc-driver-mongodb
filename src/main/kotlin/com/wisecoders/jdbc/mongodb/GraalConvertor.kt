@@ -2,7 +2,9 @@ package com.wisecoders.jdbc.mongodb
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.mongodb.BasicDBObject
+import org.bson.BsonRegularExpression
 import org.bson.conversions.Bson
+import org.graalvm.polyglot.Value
 
 /**
  * Licensed under [CC BY-ND 4.0 DEED](https://creativecommons.org/licenses/by-nd/4.0/deed.en),
@@ -13,6 +15,8 @@ import org.bson.conversions.Bson
  */
 object GraalConvertor {
 
+    private const val MONGODB_REGULAR_EXPRESSION_FLAGS: String = "imsux"
+
     private val mapper: ObjectMapper = ObjectMapper()
 
     /**
@@ -20,7 +24,12 @@ object GraalConvertor {
      */
     fun toBson(obj: Any?): Bson = when (obj) {
         null -> BasicDBObject()
-        is Map<*, *> -> BasicDBObject(convertMap(obj))
+        is Map<*, *> -> {
+            require(obj.toRegularExpressionOrNull() == null) {
+                "a regular expression cannot stand where a document is expected, such as a whole filter: write {field: /…/}"
+            }
+            BasicDBObject(convertMap(obj))
+        }
         is List<*> -> BasicDBObject("array", toList(obj) as Any) // pack list
         else -> BasicDBObject.parse(mapper.writeValueAsString(obj))
     }
@@ -74,10 +83,29 @@ object GraalConvertor {
         value: Any?,
     ): Any? {
         return when (value) {
-            is Map<*, *> -> convertMap(value)
+            is Map<*, *> -> value.toRegularExpressionOrNull() ?: convertMap(value)
             is List<*> -> value.map { element: Any? -> convertValue(element) }
             else -> value
         }
+    }
+
+    /**
+     * A JS `RegExp` reaches Java as a `Map` without entries, because it has no enumerable
+     * properties; its pattern is reachable only through the polyglot value. A map that DbSchema
+     * builds itself is a host object, so it is never taken for a regular expression.
+     */
+    private fun Map<*, *>.toRegularExpressionOrNull(): BsonRegularExpression? {
+        if (isNotEmpty()) {
+            return null
+        }
+        val polyglotValue: Value = Value.asValue(this)
+        if (polyglotValue.isHostObject || polyglotValue.metaObject?.metaSimpleName != "RegExp") {
+            return null
+        }
+        // MongoDB rejects the JS-only flags, such as g and y
+        val options: String = polyglotValue.getMember("flags").asString()
+            .filter { flag: Char -> flag in MONGODB_REGULAR_EXPRESSION_FLAGS }
+        return BsonRegularExpression(polyglotValue.getMember("source").asString(), options)
     }
 
     /**

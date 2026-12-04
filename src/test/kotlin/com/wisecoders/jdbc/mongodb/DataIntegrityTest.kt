@@ -4,8 +4,10 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.sql.SQLException
 import java.sql.Statement
 import org.assertj.core.api.WithAssertions
+import org.bson.BsonRegularExpression
 import org.bson.Document
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -25,7 +27,7 @@ class DataIntegrityTest : WithAssertions {
     fun setUp() {
         Class.forName("com.wisecoders.jdbc.mongodb.JdbcDriver")
         con = DriverManager.getConnection(URL, null, null)
-        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx", "fix_import")) {
+        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx", "fix_import", "fix_regex")) {
             execute("local.$collection.drop()")
         }
     }
@@ -59,6 +61,38 @@ class DataIntegrityTest : WithAssertions {
         execute("local.fix_obj.insertOne({doc:{'0':'a', name:'x'}})")
 
         assertThat(countRows("local.fix_obj.find({'doc.name':'x'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `a regular expression literal in a filter matches like in mongosh`() {
+        execute("local.fix_regex.insertOne({s:'ABBC'})")
+
+        assertThat(countRows("local.fix_regex.find({s:/ab+c/i})")).isEqualTo(1)
+        assertThat(countRows("local.fix_regex.find({s:{\$in:[/^x/, /BB/]}})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `an inserted regular expression literal keeps its pattern and options`() {
+        execute("local.fix_regex.insertOne({_id:1, r:/ab+c/gi})")
+
+        val statement: Statement = con.createStatement()
+        try {
+            val resultSet: ResultSet = statement.executeQuery("local.fix_regex.find({_id:1})")
+            resultSet.next()
+            val document: Document = resultSet.getObject(1) as Document
+            assertThat(document["r"]).isEqualTo(BsonRegularExpression("ab+c", "i"))
+        } finally {
+            statement.close()
+        }
+    }
+
+    @Test
+    fun `a regular expression as the whole filter fails instead of matching everything`() {
+        execute("local.fix_regex.insertOne({s:'abc'})")
+
+        assertThatThrownBy { countRows("local.fix_regex.find(/^a/)") }
+            .isInstanceOf(SQLException::class.java)
+            .hasMessageContaining("regular expression")
     }
 
     @Test
