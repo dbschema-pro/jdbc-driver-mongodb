@@ -1,5 +1,6 @@
 package com.wisecoders.jdbc.mongodb.wrappers
 
+import com.mongodb.BasicDBObject
 import com.mongodb.MongoNamespace
 import com.mongodb.ReadConcern
 import com.mongodb.ReadPreference
@@ -27,6 +28,7 @@ import com.mongodb.client.model.InsertManyOptions
 import com.mongodb.client.model.InsertOneOptions
 import com.mongodb.client.model.RenameCollectionOptions
 import com.mongodb.client.model.ReplaceOptions
+import com.mongodb.client.model.ReturnDocument
 import com.mongodb.client.model.UpdateOptions
 import com.mongodb.client.model.WriteModel
 import com.mongodb.client.result.DeleteResult
@@ -52,6 +54,50 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
     private fun toDocument(map: Map<*, *>): TDocument {
         return (Document(convertMap(map))) as TDocument
+    }
+
+    private fun toReplacementDocument(replacement: Any?): TDocument {
+        return if (replacement is Map<*, *>) {
+            toDocument(replacement)
+        } else {
+            @Suppress("UNCHECKED_CAST")
+            replacement as TDocument
+        }
+    }
+
+    private fun toDocuments(list: List<*>?): List<TDocument> {
+        val documents: MutableList<TDocument> = mutableListOf()
+        for (element in list.orEmpty()) {
+            require(element is Map<*, *>) {
+                "Expected a list of documents, got " + (element?.javaClass?.name ?: "null")
+            }
+            documents.add(toDocument(element))
+        }
+        return documents
+    }
+
+    // Bson stages (e.g. from com.mongodb.client.model.Aggregates) pass through untouched,
+    // everything else (JS objects seen as maps) is converted.
+    private fun toBsonPipeline(update: List<*>?): List<Bson> {
+        val pipeline: MutableList<Bson> = mutableListOf()
+        for (stage in update.orEmpty()) {
+            if (stage is Bson) {
+                pipeline.add(stage)
+            } else if (stage != null) {
+                pipeline.add(toBson(stage))
+            }
+        }
+        return pipeline
+    }
+
+    // A JS array reaches a Map parameter as a map keyed "0", "1", ... A separate List overload
+    // is not possible: Graal considers Map and List equally applicable and fails as ambiguous.
+    private fun isPipeline(update: Map<*, *>?): Boolean {
+        return update != null && update.isNotEmpty() && update.containsKey("0")
+    }
+
+    private fun orEmpty(filter: Bson?): Bson {
+        return filter ?: BasicDBObject()
     }
 
     override fun toString(): String {
@@ -672,24 +718,39 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         }
     }*/
     fun insertMany(
+        list: List<*>?,
+        options: Map<*, *>
+    ) {
+        val insertManyOptions = InsertManyOptions()
+        if (options.containsKey("ordered")) {
+            insertManyOptions.ordered(options["ordered"] == true)
+        }
+        mongoCollection.insertMany(toDocuments(list), insertManyOptions)
+    }
+
+
+    fun insertMany(
         list: List<Map<*, *>?>?,
         options: InsertManyOptions?
     ) {
+        mongoCollection.insertMany(toDocuments(list), options ?: InsertManyOptions())
     }
 
 
     fun insertMany(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         list: List<*>?
     ) {
+        mongoCollection.insertMany(clientSession, toDocuments(list))
     }
 
 
     fun insertMany(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         list: List<*>?,
         options: InsertManyOptions?
     ) {
+        mongoCollection.insertMany(clientSession, toDocuments(list), options ?: InsertManyOptions())
     }
 
 
@@ -777,37 +838,38 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Bson?,
         replacement: Any?,
         replaceOptions: ReplaceOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.replaceOne(orEmpty(filter), toReplacementDocument(replacement), replaceOptions ?: ReplaceOptions())
     }
 
 
     fun replaceOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         replacement: Any?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.replaceOne(clientSession, orEmpty(filter), toReplacementDocument(replacement))
     }
 
 
     fun replaceOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         replacement: Any?,
         updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        val replaceOptions = ReplaceOptions().upsert(updateOptions?.isUpsert ?: false)
+        return mongoCollection.replaceOne(clientSession, orEmpty(filter), toReplacementDocument(replacement), replaceOptions)
     }
 
 
     fun replaceOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         replacement: Any?,
         replaceOptions: ReplaceOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.replaceOne(clientSession, orEmpty(filter), toReplacementDocument(replacement), replaceOptions ?: ReplaceOptions())
     }
 
 
@@ -815,7 +877,16 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Map<*, *>?,
         update: Map<*, *>?
     ): UpdateResult {
-        return mongoCollection.updateOne(toBson(filter), toBson(update))
+        return updateOne(filter, update, UpdateOptions())
+    }
+
+
+    fun updateOne(
+        filter: Map<*, *>?,
+        update: Map<*, *>?,
+        options: Map<*, *>
+    ): UpdateResult {
+        return updateOne(filter, update, UpdateOptions().upsert(options["upsert"] == true))
     }
 
 
@@ -824,34 +895,38 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         update: Map<*, *>?,
         updateOptions: UpdateOptions
     ): UpdateResult {
-        return mongoCollection.updateOne(toBson(filter), toBson(update), updateOptions)
+        return if (isPipeline(update)) {
+            mongoCollection.updateOne(toBson(filter), toBsonPipeline(toList(update)), updateOptions)
+        } else {
+            mongoCollection.updateOne(toBson(filter), toBson(update), updateOptions)
+        }
     }
 
 
     fun updateOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: Bson?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateOne(clientSession, orEmpty(filter), orEmpty(update))
     }
 
 
     fun updateOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: Bson?,
         updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateOne(clientSession, orEmpty(filter), orEmpty(update), updateOptions ?: UpdateOptions())
     }
 
 
     fun updateOne(
         filter: Bson?,
         update: List<*>?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateOne(orEmpty(filter), toBsonPipeline(update))
     }
 
 
@@ -859,27 +934,27 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Bson?,
         update: List<*>?,
         updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateOne(orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
     }
 
 
     fun updateOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: List<*>?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateOne(clientSession, orEmpty(filter), toBsonPipeline(update))
     }
 
 
     fun updateOne(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: List<*>?,
         updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateOne(clientSession, orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
     }
 
 
@@ -887,42 +962,56 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Map<*, *>?,
         update: Map<*, *>?
     ): UpdateResult {
-        return mongoCollection.updateMany(toBson(filter), toBson(update))
-    }
-
-    fun updateMany(
-        filter: Bson?,
-        update: Bson?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
-    }
-
-
-    fun updateMany(
-        clientSession: ClientSession?,
-        filter: Bson?,
-        update: Bson?
-    ): UpdateResult? {
-        return null
-    }
-
-
-    fun updateMany(
-        clientSession: ClientSession?,
-        filter: Bson?,
-        update: Bson?,
-        updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+        return updateMany(filter, update, UpdateOptions())
     }
 
 
     fun updateMany(
         filter: Map<*, *>?,
-        update: List<Bson>
+        update: Map<*, *>?,
+        options: Map<*, *>
     ): UpdateResult {
-        return mongoCollection.updateMany(toBson(filter), update)
+        return updateMany(filter, update, UpdateOptions().upsert(options["upsert"] == true))
+    }
+
+
+    fun updateMany(
+        filter: Map<*, *>?,
+        update: Map<*, *>?,
+        updateOptions: UpdateOptions
+    ): UpdateResult {
+        return if (isPipeline(update)) {
+            mongoCollection.updateMany(toBson(filter), toBsonPipeline(toList(update)), updateOptions)
+        } else {
+            mongoCollection.updateMany(toBson(filter), toBson(update), updateOptions)
+        }
+    }
+
+    fun updateMany(
+        filter: Bson?,
+        update: Bson?,
+        updateOptions: UpdateOptions?
+    ): UpdateResult {
+        return mongoCollection.updateMany(orEmpty(filter), orEmpty(update), updateOptions ?: UpdateOptions())
+    }
+
+
+    fun updateMany(
+        clientSession: ClientSession,
+        filter: Bson?,
+        update: Bson?
+    ): UpdateResult {
+        return mongoCollection.updateMany(clientSession, orEmpty(filter), orEmpty(update))
+    }
+
+
+    fun updateMany(
+        clientSession: ClientSession,
+        filter: Bson?,
+        update: Bson?,
+        updateOptions: UpdateOptions?
+    ): UpdateResult {
+        return mongoCollection.updateMany(clientSession, orEmpty(filter), orEmpty(update), updateOptions ?: UpdateOptions())
     }
 
 
@@ -930,27 +1019,27 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Bson?,
         update: List<*>?,
         updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateMany(orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
     }
 
 
     fun updateMany(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: List<*>?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateMany(clientSession, orEmpty(filter), toBsonPipeline(update))
     }
 
 
     fun updateMany(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: List<*>?,
         updateOptions: UpdateOptions?
-    ): UpdateResult? {
-        return null
+    ): UpdateResult {
+        return mongoCollection.updateMany(clientSession, orEmpty(filter), toBsonPipeline(update), updateOptions ?: UpdateOptions())
     }
 
 
@@ -968,19 +1057,47 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
 
     fun findOneAndDelete(
-        clientSession: ClientSession?,
-        filter: Bson?
+        filter: Map<*, *>?,
+        options: Map<*, *>
     ): Any? {
-        return null
+        val deleteOptions = FindOneAndDeleteOptions()
+        (options["sort"] as? Map<*, *>)?.let { sort: Map<*, *> -> deleteOptions.sort(toBson(sort)) }
+        (options["projection"] as? Map<*, *>)?.let { projection: Map<*, *> -> deleteOptions.projection(toBson(projection)) }
+        return mongoCollection.findOneAndDelete(toBson(filter), deleteOptions)
     }
 
 
     fun findOneAndDelete(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
+        filter: Bson?
+    ): Any? {
+        return mongoCollection.findOneAndDelete(clientSession, orEmpty(filter))
+    }
+
+
+    fun findOneAndDelete(
+        clientSession: ClientSession,
         filter: Bson?,
         options: FindOneAndDeleteOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndDelete(clientSession, orEmpty(filter), options ?: FindOneAndDeleteOptions())
+    }
+
+
+    fun findOneAndReplace(
+        filter: Map<*, *>?,
+        replacement: Map<*, *>
+    ): Any? {
+        return mongoCollection.findOneAndReplace(toBson(filter), toDocument(replacement))
+    }
+
+
+    fun findOneAndReplace(
+        filter: Map<*, *>?,
+        replacement: Map<*, *>,
+        options: Map<*, *>
+    ): Any? {
+        return mongoCollection.findOneAndReplace(toBson(filter), toDocument(replacement), toFindOneAndReplaceOptions(options))
     }
 
 
@@ -988,7 +1105,7 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Bson?,
         replacement: Any?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndReplace(orEmpty(filter), toReplacementDocument(replacement))
     }
 
 
@@ -997,34 +1114,92 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         replacement: Any?,
         options: FindOneAndReplaceOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndReplace(orEmpty(filter), toReplacementDocument(replacement), options ?: FindOneAndReplaceOptions())
     }
 
 
     fun findOneAndReplace(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         replacement: Any?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndReplace(clientSession, orEmpty(filter), toReplacementDocument(replacement))
     }
 
 
     fun findOneAndReplace(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         replacement: Any?,
         options: FindOneAndReplaceOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndReplace(clientSession, orEmpty(filter), toReplacementDocument(replacement), options ?: FindOneAndReplaceOptions())
+    }
+
+
+    private fun toFindOneAndReplaceOptions(options: Map<*, *>): FindOneAndReplaceOptions {
+        val result = FindOneAndReplaceOptions()
+        result.upsert(options["upsert"] == true)
+        if (options["returnNewDocument"] == true) {
+            result.returnDocument(ReturnDocument.AFTER)
+        }
+        (options["sort"] as? Map<*, *>)?.let { sort: Map<*, *> -> result.sort(toBson(sort)) }
+        (options["projection"] as? Map<*, *>)?.let { projection: Map<*, *> -> result.projection(toBson(projection)) }
+        return result
+    }
+
+
+    /**
+     * Mongo shell semantics: updates a single document unless the options say `multi: true`.
+     */
+    fun update(
+        filter: Map<*, *>?,
+        update: Map<*, *>?
+    ): UpdateResult {
+        return updateOne(filter, update)
     }
 
 
     fun update(
         filter: Map<*, *>?,
+        update: Map<*, *>?,
+        options: Map<*, *>
+    ): UpdateResult {
+        return if (options["multi"] == true) {
+            updateMany(filter, update, options)
+        } else {
+            updateOne(filter, update, options)
+        }
+    }
+
+
+    fun findOneAndUpdate(
+        filter: Map<*, *>?,
         update: Map<*, *>?
-    ): Any {
-        return updateMany(filter, update)
+    ): Any? {
+        return findOneAndUpdate(filter, update, FindOneAndUpdateOptions())
+    }
+
+
+    fun findOneAndUpdate(
+        filter: Map<*, *>?,
+        update: Map<*, *>?,
+        options: Map<*, *>
+    ): Any? {
+        return findOneAndUpdate(filter, update, toFindOneAndUpdateOptions(options))
+    }
+
+
+    fun findOneAndUpdate(
+        filter: Map<*, *>?,
+        update: Map<*, *>?,
+        options: FindOneAndUpdateOptions
+    ): Any? {
+        return if (isPipeline(update)) {
+            mongoCollection.findOneAndUpdate(toBson(filter), toBsonPipeline(toList(update)), options)
+        } else {
+            mongoCollection.findOneAndUpdate(toBson(filter), toBson(update), options)
+        }
     }
 
 
@@ -1032,7 +1207,7 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Bson?,
         update: Bson?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(orEmpty(filter), orEmpty(update))
     }
 
 
@@ -1041,26 +1216,26 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         update: Bson?,
         options: FindOneAndUpdateOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(orEmpty(filter), orEmpty(update), options ?: FindOneAndUpdateOptions())
     }
 
 
     fun findOneAndUpdate(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: Bson?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), orEmpty(update))
     }
 
 
     fun findOneAndUpdate(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: Bson?,
         options: FindOneAndUpdateOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), orEmpty(update), options ?: FindOneAndUpdateOptions())
     }
 
 
@@ -1068,7 +1243,7 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         filter: Bson?,
         update: List<*>?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(orEmpty(filter), toBsonPipeline(update))
     }
 
 
@@ -1077,26 +1252,38 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         update: List<*>?,
         options: FindOneAndUpdateOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(orEmpty(filter), toBsonPipeline(update), options ?: FindOneAndUpdateOptions())
     }
 
 
     fun findOneAndUpdate(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: List<*>?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), toBsonPipeline(update))
     }
 
 
     fun findOneAndUpdate(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         filter: Bson?,
         update: List<*>?,
         options: FindOneAndUpdateOptions?
     ): Any? {
-        return null
+        return mongoCollection.findOneAndUpdate(clientSession, orEmpty(filter), toBsonPipeline(update), options ?: FindOneAndUpdateOptions())
+    }
+
+
+    private fun toFindOneAndUpdateOptions(options: Map<*, *>): FindOneAndUpdateOptions {
+        val result = FindOneAndUpdateOptions()
+        result.upsert(options["upsert"] == true)
+        if (options["returnNewDocument"] == true) {
+            result.returnDocument(ReturnDocument.AFTER)
+        }
+        (options["sort"] as? Map<*, *>)?.let { sort: Map<*, *> -> result.sort(toBson(sort)) }
+        (options["projection"] as? Map<*, *>)?.let { projection: Map<*, *> -> result.projection(toBson(projection)) }
+        return result
     }
 
 
@@ -1151,19 +1338,19 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
     fun createIndex(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         keys: Bson?
-    ): String? {
-        return null
+    ): String {
+        return mongoCollection.createIndex(clientSession, orEmpty(keys))
     }
 
 
     fun createIndex(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         keys: Bson?,
         indexOptions: IndexOptions?
-    ): String? {
-        return null
+    ): String {
+        return mongoCollection.createIndex(clientSession, orEmpty(keys), indexOptions ?: IndexOptions())
     }
 
 
@@ -1175,25 +1362,42 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     fun createIndexes(
         indexes: List<*>?,
         createIndexOptions: CreateIndexOptions?
-    ): List<String>? {
-        return null
+    ): List<String> {
+        return mongoCollection.createIndexes(toIndexModels(indexes), createIndexOptions ?: CreateIndexOptions())
     }
 
 
     fun createIndexes(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         indexes: List<*>?
-    ): List<String>? {
-        return null
+    ): List<String> {
+        return mongoCollection.createIndexes(clientSession, toIndexModels(indexes))
     }
 
 
     fun createIndexes(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         indexes: List<*>?,
         createIndexOptions: CreateIndexOptions?
-    ): List<String>? {
-        return null
+    ): List<String> {
+        return mongoCollection.createIndexes(clientSession, toIndexModels(indexes), createIndexOptions ?: CreateIndexOptions())
+    }
+
+
+    private fun toIndexModels(indexes: List<*>?): List<IndexModel> {
+        val models: MutableList<IndexModel> = mutableListOf()
+        for (index in indexes.orEmpty()) {
+            models.add(
+                when (index) {
+                    is IndexModel -> index
+                    is Map<*, *> -> IndexModel(toBson(index))
+                    else -> throw IllegalArgumentException(
+                        "Expected an IndexModel or a keys document, got " + (index?.javaClass?.name ?: "null")
+                    )
+                }
+            )
+        }
+        return models
     }
 
     val indexes: ListIndexesIterable<Document>
@@ -1253,32 +1457,36 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
 
     fun dropIndex(
-        clientSession: ClientSession?,
-        indexName: String?
+        clientSession: ClientSession,
+        indexName: String
     ) {
+        mongoCollection.dropIndex(clientSession, indexName)
     }
 
 
     fun dropIndex(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         keys: Bson?
     ) {
+        mongoCollection.dropIndex(clientSession, orEmpty(keys))
     }
 
 
     fun dropIndex(
-        clientSession: ClientSession?,
-        indexName: String?,
+        clientSession: ClientSession,
+        indexName: String,
         dropIndexOptions: DropIndexOptions?
     ) {
+        mongoCollection.dropIndex(clientSession, indexName, dropIndexOptions ?: DropIndexOptions())
     }
 
 
     fun dropIndex(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         keys: Bson?,
         dropIndexOptions: DropIndexOptions?
     ) {
+        mongoCollection.dropIndex(clientSession, orEmpty(keys), dropIndexOptions ?: DropIndexOptions())
     }
 
 
@@ -1287,18 +1495,21 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
     }
 
 
-    fun dropIndexes(clientSession: ClientSession?) {
+    fun dropIndexes(clientSession: ClientSession) {
+        mongoCollection.dropIndexes(clientSession)
     }
 
 
     fun dropIndexes(dropIndexOptions: DropIndexOptions?) {
+        mongoCollection.dropIndexes(dropIndexOptions ?: DropIndexOptions())
     }
 
 
     fun dropIndexes(
-        clientSession: ClientSession?,
+        clientSession: ClientSession,
         dropIndexOptions: DropIndexOptions?
     ) {
+        mongoCollection.dropIndexes(clientSession, dropIndexOptions ?: DropIndexOptions())
     }
 
 
@@ -1312,24 +1523,27 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
 
 
     fun renameCollection(
-        newCollectionNamespace: MongoNamespace?,
+        newCollectionNamespace: MongoNamespace,
         renameCollectionOptions: RenameCollectionOptions?
     ) {
+        mongoCollection.renameCollection(newCollectionNamespace, renameCollectionOptions ?: RenameCollectionOptions())
     }
 
 
     fun renameCollection(
-        clientSession: ClientSession?,
-        newCollectionNamespace: MongoNamespace?
+        clientSession: ClientSession,
+        newCollectionNamespace: MongoNamespace
     ) {
+        mongoCollection.renameCollection(clientSession, newCollectionNamespace)
     }
 
 
     fun renameCollection(
-        clientSession: ClientSession?,
-        newCollectionNamespace: MongoNamespace?,
+        clientSession: ClientSession,
+        newCollectionNamespace: MongoNamespace,
         renameCollectionOptions: RenameCollectionOptions?
     ) {
+        mongoCollection.renameCollection(clientSession, newCollectionNamespace, renameCollectionOptions ?: RenameCollectionOptions())
     }
 
 
