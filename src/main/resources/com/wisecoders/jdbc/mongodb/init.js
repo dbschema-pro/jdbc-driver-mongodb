@@ -18,46 +18,18 @@ var NumberInt = function( val ) {
   return java.lang.Integer.parseInt( val );
 }
 
+// A string keeps every digit; a JS number would have already lost those past a double's precision.
 var NumberDecimal = function( val ) {
-  return java.lang.Double.parseDouble( val );
+  return org.bson.types.Decimal128.parse( String( val ) );
 }
 
+// The string is parsed as mongosh does, so a time without an offset is UTC, not the JVM's time zone.
 var ISODate = function( str ) {
-    var formats = [
-    "yyyy-MM-dd'T'HH:mm:ss'Z'",
-    "yyyy-MM-dd'T'HH:mm.ss'Z'",
-    "yyyy-MM-dd'T'HH:mm:ss",
-    "yyyy-MM-dd' 'HH:mm:ss",
-    "yyyy-MM-dd'T'HH:mm:ssXXX",
-    "yyyy-MM-dd" ];
-
-    for (var i = 0; i < formats.length; i++)  {
-        try {
-            return new java.text.SimpleDateFormat( formats[i] ).parse(str);
-        } catch (error) { }
+    if ( str === undefined ) {
+        return new java.util.Date( Date.now() );
     }
-    throw new java.text.ParseException("Un-parsable ISO date: " + str + " Configured formats: " + formats, 0);
-    return null;
+    return com.wisecoders.jdbc.mongodb.IsoDateParser.parse( String( str ) );
 };
-
-var Date = function( str ) {
-    var formats = [
-    "yyyy-MM-dd",
-    "dd-MM-yyyy",
-    "dd.MM.yyyy",
-    "d.MM.yyyy",
-    "dd/MM/yyyy",
-    "yyyy.MM.dd",
-    "M/d/yyyy" ];
-
-    for (var i = 0; i < formats.length; i++)  {
-        try {
-            return new java.text.SimpleDateFormat( formats[i] ).parse(str);
-        } catch (error) { }
-    }
-    throw new java.text.ParseException("Un-parsable date: " + str + " Configured formats: " + formats, 0);
-    return null;
-}
 
 var use = function(str){
     globalThis.db = client.getDatabase( String(str) );

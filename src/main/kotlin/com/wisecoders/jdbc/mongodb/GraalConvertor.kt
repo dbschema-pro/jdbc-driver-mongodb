@@ -2,6 +2,7 @@ package com.wisecoders.jdbc.mongodb
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.mongodb.BasicDBObject
+import java.util.Date
 import org.bson.BsonRegularExpression
 import org.bson.conversions.Bson
 import org.graalvm.polyglot.Value
@@ -77,16 +78,31 @@ object GraalConvertor {
 
     /**
      * A nested JS array reaches Java as a `List` and a nested JS object as a `Map`, so a nested
-     * `Map` is always an object, even where its keys look like array indexes.
+     * `Map` is always an object, even where its keys look like array indexes. A JS `Date` also
+     * reaches Java as a `Map`, so it is picked out first, or it would be stored as an empty document.
      */
     private fun convertValue(
         value: Any?,
     ): Any? {
         return when (value) {
-            is Map<*, *> -> value.toRegularExpressionOrNull() ?: convertMap(value)
+            is Map<*, *> -> value.toRegularExpressionOrNull() ?: value.jsDateOrNull() ?: convertMap(value)
             is List<*> -> value.map { element: Any? -> convertValue(element) }
             else -> value
         }
+    }
+
+    private fun Map<*, *>.jsDateOrNull(): Date? {
+        val guestValue: Value = Value.asValue(this)
+        if (guestValue.isHostObject) {
+            return null
+        }
+        if (guestValue.isInstant) {
+            return Date.from(guestValue.asInstant())
+        }
+        require(guestValue.metaObject?.metaQualifiedName != "Date") {
+            "an Invalid Date, from a JavaScript Date of an unparsable value, cannot be stored as a BSON date"
+        }
+        return null
     }
 
     /**
