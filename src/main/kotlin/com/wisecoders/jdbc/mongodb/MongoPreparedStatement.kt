@@ -179,7 +179,7 @@ class MongoPreparedStatement : PreparedStatement {
             return lastResultSet!!
         } catch (ex: Throwable) {
             LOGGER.atError().setMessage("Error executing: $query").setCause(ex).log()
-            throw SQLException(ex.message, ex)
+            throw SQLException(withDottedCollectionHint(ex.message), ex)
         }
     }
 
@@ -1004,6 +1004,21 @@ class MongoPreparedStatement : PreparedStatement {
                 return CollectionReference(matcherDbDot.group(1), stripGetCollection(matcherDbDot.group(2)))
             }
             return null
+        }
+
+        internal const val DOTTED_COLLECTION_HINT: String =
+            "To reach a collection whose name contains dots, write db.getCollection('<name>')."
+
+        // GraalJS reports `db.a.b.c.find()` this way: `db.a` is the collection `a`, which has no member `b`.
+        private val PATTERN_MEMBER_OF_UNDEFINED: Pattern =
+            Pattern.compile("Cannot read property '[^']*' of undefined")
+
+        internal fun withDottedCollectionHint(message: String?): String? {
+            return if (message != null && PATTERN_MEMBER_OF_UNDEFINED.matcher(message).find()) {
+                "$message\n$DOTTED_COLLECTION_HINT"
+            } else {
+                message
+            }
         }
 
         private fun stripGetCollection(collectionRef: String): String {

@@ -27,8 +27,8 @@ class DataIntegrityTest : WithAssertions {
     fun setUp() {
         Class.forName("com.wisecoders.jdbc.mongodb.JdbcDriver")
         con = DriverManager.getConnection(URL, null, null)
-        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx", "fix_import", "fix_regex")) {
-            execute("local.$collection.drop()")
+        for (collection in listOf("fix_null", "fix_obj", "fix_upd", "fix_one", "fix_fau", "fix_rep", "fix_pipe", "fix_books", "fix_ids", "fix_save", "fix_idx", "fix_import", "fix_regex", "fix.dotted.name")) {
+            execute("local.getCollection('$collection').drop()")
         }
     }
 
@@ -294,6 +294,31 @@ class DataIntegrityTest : WithAssertions {
 
         assertThat(deleted).isEqualTo(1)
         assertThat(countRows("local.fix_save.find()")).isEqualTo(0)
+    }
+
+    @Test
+    fun `executeUpdate stores a document in a collection whose name contains dots`() {
+        executeUpdate("UPDATE local.fix.dotted.name", Document("name", "generated"))
+
+        assertThat(countRows("local.getCollection('fix.dotted.name').find({name:'generated'})")).isEqualTo(1)
+    }
+
+    @Test
+    fun `executeUpdate deletes a document from a collection whose name contains dots`() {
+        execute("local.getCollection('fix.dotted.name').insertOne({_id:1, name:'deleted'})")
+
+        val deleted: Int = executeUpdate("DELETE FROM local.fix.dotted.name", Document("_id", 1))
+
+        assertThat(deleted).isEqualTo(1)
+        assertThat(countRows("local.getCollection('fix.dotted.name').find()")).isEqualTo(0)
+    }
+
+    @Test
+    fun `a dotted collection name typed as members fails with the getCollection hint`() {
+        assertThatThrownBy { execute("local.fix.dotted.name.find()") }
+            .isInstanceOf(SQLException::class.java)
+            .hasMessageContaining("Cannot read property 'name' of undefined")
+            .hasMessageContaining(MongoPreparedStatement.DOTTED_COLLECTION_HINT)
     }
 
     @Test

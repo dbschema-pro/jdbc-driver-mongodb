@@ -156,6 +156,30 @@ class MongoPreparedStatementTest : WithAssertions {
         }
     }
 
+    @Nested
+    inner class WithDottedCollectionHint {
+
+        @Test
+        fun `reading a member of undefined gets the hint`() {
+            val message = "TypeError: Cannot read property 'name' of undefined"
+
+            assertThat(MongoPreparedStatement.withDottedCollectionHint(message))
+                .isEqualTo("$message\n${MongoPreparedStatement.DOTTED_COLLECTION_HINT}")
+        }
+
+        @Test
+        fun `any other error keeps its message`() {
+            val message = "TypeError: not a function"
+
+            assertThat(MongoPreparedStatement.withDottedCollectionHint(message)).isEqualTo(message)
+        }
+
+        @Test
+        fun `an error without a message keeps no message`() {
+            assertThat(MongoPreparedStatement.withDottedCollectionHint(null)).isNull()
+        }
+    }
+
     private fun decode(
         map: Map<String, Any?>,
     ): Document = MongoPreparedStatement.decodeExtendedJson(map) as Document
