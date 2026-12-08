@@ -4,6 +4,7 @@ import com.wisecoders.common_jdbc.jvm.result_set.ArrayResultSet
 import com.wisecoders.common_lib.common_slf4j.slf4jLogger
 import com.wisecoders.jdbc.mongodb.structure.MetaCollection
 import com.wisecoders.jdbc.mongodb.structure.MetaField
+import com.wisecoders.jdbc.mongodb.structure.MetaIndexColumn
 import com.wisecoders.jdbc.mongodb.structure.MetaObject
 import java.sql.Connection
 import java.sql.DatabaseMetaData
@@ -214,30 +215,12 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
         */
 
         val result = ArrayResultSet()
-        result.setColumnNames(
-            listOf(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME",
-                "KEY_SEQ", "PK_NAME"
-            )
-        )
+        result.setColumnNames(PRIMARY_KEY_COLUMNS)
 
         val collection = con.client.getDatabase(catalogName).getMetaCollection(tableNamePattern)
         if (collection != null) {
-            for (index in collection.metaIndexes) {
-                if (index.pk) {
-                    for (field in index.metaFields) {
-                        result.addRow(
-                            listOf(
-                                collection.name,  // "TABLE_CAT",
-                                null,  // "TABLE_SCHEMA",
-                                collection.name,  // "TABLE_NAME", (i.e. MongoDB Collection Name)
-                                field.nameWithPath,  // "COLUMN_NAME",
-                                "" + index.metaFields.indexOf(field) + 1,  // "ORDINAL_POSITION"
-                                index.name // "INDEX_NAME",
-                            )
-                        )
-                    }
-                }
+            for (row: List<String?> in primaryKeyRows(collection)) {
+                result.addRow(row)
             }
         }
         return result
@@ -291,39 +274,13 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
             *  </OL>
         */
         val result = ArrayResultSet()
-        result.setColumnNames(
-            listOf(
-                "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE",
-                "INDEX_QUALIFIER", "INDEX_NAME", "TYPE", "ORDINAL_POSITION", "COLUMN_NAME", "ASC_OR_DESC",
-                "CARDINALITY", "PAGES", "FILTER_CONDITION"
-            )
-        )
+        result.setColumnNames(INDEX_INFO_COLUMNS)
 
         val collection = con.client.getDatabase(catalogName).getMetaCollection(tableNamePattern)
 
         if (collection != null) {
-            for (index in collection.metaIndexes) {
-                if (!index.pk) {
-                    for (field in index.metaFields) {
-                        result.addRow(
-                            listOf(
-                                collection.name,  // "TABLE_CAT",
-                                null,  // "TABLE_SCHEMA",
-                                collection.name,  // "TABLE_NAME", (i.e. MongoDB Collection Name)
-                                if (index.unique) "false" else "true",  // "NON-UNIQUE",
-                                collection.name,  // "INDEX QUALIFIER",
-                                index.name,  // "INDEX_NAME",
-                                "0",  // "TYPE",
-                                "" + index.metaFields.indexOf(field) + 1,  // "ORDINAL_POSITION"
-                                field.nameWithPath,  // "COLUMN_NAME",
-                                "A",  // "ASC_OR_DESC",
-                                "0",  // "CARDINALITY",
-                                "0",  // "PAGES",
-                                "" // "FILTER_CONDITION",
-                            )
-                        )
-                    }
-                }
+            for (row: List<String?> in indexInfoRows(collection, uniqueOnly = unique)) {
+                result.addRow(row)
             }
         }
         return result
@@ -1766,5 +1723,77 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
         private val EMPTY_RESULT_SET = ArrayResultSet()
         private const val OBJECT_ID_TYPE_NAME = "OBJECT_ID"
         private const val DOCUMENT_TYPE_NAME = "DOCUMENT"
+
+        internal val PRIMARY_KEY_COLUMNS: List<String> = listOf(
+            "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "COLUMN_NAME",
+            "KEY_SEQ", "PK_NAME"
+        )
+
+        internal val INDEX_INFO_COLUMNS: List<String> = listOf(
+            "TABLE_CAT", "TABLE_SCHEM", "TABLE_NAME", "NON_UNIQUE",
+            "INDEX_QUALIFIER", "INDEX_NAME", "TYPE", "ORDINAL_POSITION", "COLUMN_NAME", "ASC_OR_DESC",
+            "CARDINALITY", "PAGES", "FILTER_CONDITION",
+            // Beyond JDBC's columns: the index's kinds and options, as JSON, which JDBC has no column for
+            "INDEX_OPTIONS",
+        )
+
+        /** The rows that [getPrimaryKeys] answers for [collection]. */
+        internal fun primaryKeyRows(
+            collection: MetaCollection,
+        ): List<List<String?>> {
+            val rows: MutableList<List<String?>> = ArrayList()
+            for (index in collection.metaIndexes) {
+                if (index.pk) {
+                    for ((position: Int, field: MetaField) in index.metaFields.withIndex()) {
+                        rows.add(
+                            listOf(
+                                collection.metaDatabase.name,  // "TABLE_CAT",
+                                null,  // "TABLE_SCHEMA",
+                                collection.name,  // "TABLE_NAME", (i.e. MongoDB Collection Name)
+                                field.nameWithPath,  // "COLUMN_NAME",
+                                (position + 1).toString(),  // "KEY_SEQ"
+                                index.name // "PK_NAME",
+                            )
+                        )
+                    }
+                }
+            }
+            return rows
+        }
+
+        /** The rows that [getIndexInfo] answers for [collection]; with [uniqueOnly], only the unique indexes. */
+        internal fun indexInfoRows(
+            collection: MetaCollection,
+            uniqueOnly: Boolean,
+        ): List<List<String?>> {
+            val rows: MutableList<List<String?>> = ArrayList()
+            for (index in collection.metaIndexes) {
+                if (!index.pk && (index.unique || !uniqueOnly)) {
+                    val options: String = index.options.toJson()
+                    for ((position: Int, column: MetaIndexColumn) in index.columns.withIndex()) {
+                        rows.add(
+                            listOf(
+                                collection.metaDatabase.name,  // "TABLE_CAT",
+                                null,  // "TABLE_SCHEMA",
+                                collection.name,  // "TABLE_NAME", (i.e. MongoDB Collection Name)
+                                if (index.unique) "false" else "true",  // "NON-UNIQUE",
+                                collection.metaDatabase.name,  // "INDEX QUALIFIER",
+                                index.name,  // "INDEX_NAME",
+                                "0",  // "TYPE",
+                                (position + 1).toString(),  // "ORDINAL_POSITION"
+                                column.field.nameWithPath,  // "COLUMN_NAME",
+                                if (column.isDescending) "D" else "A",  // "ASC_OR_DESC",
+                                "0",  // "CARDINALITY",
+                                "0",  // "PAGES",
+                                // DbSchema reads a filter condition as SQL; a partial index's filter is in INDEX_OPTIONS
+                                "", // "FILTER_CONDITION",
+                                options, // "INDEX_OPTIONS"
+                            )
+                        )
+                    }
+                }
+            }
+            return rows
+        }
     }
 }

@@ -83,15 +83,19 @@ open class MetaObject internal constructor(
         }
     }
 
-    fun findField(name: String?): MetaField? {
-        for (other in fields) {
-            if (name != null && name.startsWith(other.nameWithPath)) {
-                var found: MetaField? = null
-                if (other is MetaObject) {
-                    found = other.findField(name)
-                }
-                return found ?: other
+    /**
+     * The field at [path], read the way MongoDB reads an index key: each dot steps into a sub-document. A field whose
+     * own name holds a dot is never at a path.
+     */
+    fun findFieldByPath(path: String): MetaField? {
+        var current: MetaObject = this
+        val segments: List<String> = path.split('.')
+        for ((position: Int, segment: String) in segments.withIndex()) {
+            val field: MetaField = current.getField(segment) ?: return null
+            if (position == segments.lastIndex) {
+                return field
             }
+            current = field as? MetaObject ?: return null
         }
         return null
     }

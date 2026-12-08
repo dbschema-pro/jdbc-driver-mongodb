@@ -5,6 +5,7 @@ import com.wisecoders.common_lib.common_slf4j.slf4jLogger
 import com.wisecoders.jdbc.mongodb.ScanStrategy
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedFindIterable
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedMongoCollection
+import org.bson.Document
 import org.slf4j.Logger
 
 /**
@@ -84,8 +85,8 @@ class MetaCollection(
         // MongoDB gives a document without an _id an ObjectId, so that is the type of an _id that no document shows
         idField.typeNameWhenNoneObserved = "objectId"
         fields.add(idField)
-        val pkId = createMetaIndex("_id_", true, false)
-        pkId.addColumn(idField)
+        val pkId = createMetaIndex(PRIMARY_KEY_NAME, pk = true, unique = false)
+        pkId.addColumn(idField, keyValue = 1)
     }
 
     /** Points the indexes at [replacement], a field that took the place of [replaced] under the same name. */
@@ -94,35 +95,19 @@ class MetaCollection(
         replacement: MetaField,
     ) {
         for (index: MetaIndex in metaIndexes) {
-            index.metaFields.replaceAll { field: MetaField -> if (field === replaced) { replacement } else { field } }
+            index.columns.replaceAll { column: MetaIndexColumn ->
+                if (column.field === replaced) {
+                    column.copy(field = replacement)
+                } else {
+                    column
+                }
+            }
         }
     }
 
     fun scanIndexes(mongoCollection: WrappedMongoCollection<*>) {
         try {
-            val iterable = mongoCollection.listIndexes()
-            for (indexObject in iterable) {
-                if (indexObject is Map<*, *>) {
-                    val indexMap = indexObject as Map<*, *>
-                    val indexName = indexMap[KEY_NAME].toString()
-                    val indexIsPk = "_id_".endsWith(indexName)
-                    val indexIsUnique = java.lang.Boolean.TRUE == indexMap[KEY_UNIQUE]
-                    val columnsObj = indexMap[KEY_KEY]
-                    if (columnsObj is Map<*, *>) {
-                        val metaIndex = createMetaIndex(indexName, indexIsPk, indexIsUnique)
-                        for (fieldNameObj in columnsObj.keys) {
-                            val metaField = findField(fieldNameObj as String)
-                            if (metaField == null) {
-                                LOGGER.atInfo().setMessage(
-                                    "MongoJDBC discover index cannot find metaField '$fieldNameObj' for index $indexObject"
-                                ).log()
-                            } else {
-                                metaIndex.addColumn(metaField)
-                            }
-                        }
-                    }
-                }
-            }
+            scanIndexes(mongoCollection.listIndexes())
         } catch (ex: Throwable) {
             LOGGER.atError().setMessage(
                 "Error in discover indexes $nameWithPath. "
@@ -130,11 +115,89 @@ class MetaCollection(
         }
     }
 
+    /** Adds the indexes of [indexDocuments], each an index document as `listIndexes` returns it. */
+    internal fun scanIndexes(indexDocuments: Iterable<Map<*, *>>) {
+        for (indexDocument: Map<*, *> in indexDocuments) {
+            scanIndex(indexDocument)
+        }
+    }
+
+    private fun scanIndex(indexDocument: Map<*, *>) {
+        val indexName: String = indexDocument[KEY_NAME].toString()
+        val key: Map<*, *> = indexDocument[KEY_KEY] as? Map<*, *> ?: return
+        // The init block already holds the primary key, on the _id field that the document scan keeps up to date
+        if (indexName == PRIMARY_KEY_NAME) {
+            return
+        }
+        val metaIndex: MetaIndex = createMetaIndex(
+            name = indexName,
+            pk = false,
+            unique = true == indexDocument[KEY_UNIQUE],
+        )
+        // The key stays among the options: it holds the kind of each key, and each path as the server wrote it, such
+        // as a wildcard's attrs.$** or a text index's _fts, which the index's columns cannot show
+        metaIndex.options = Document().apply {
+            for ((option: Any?, value: Any?) in indexDocument) {
+                if (option.toString() !in NOT_OPTIONS) {
+                    put(option.toString(), value)
+                }
+            }
+        }
+        for ((path: String, keyValue: Any) in indexedPaths(indexDocument, key)) {
+            val field: MetaField? = findFieldByPath(path)
+            if (field == null) {
+                LOGGER.atInfo().setMessage(
+                    "Index '$indexName' of collection $nameWithPath indexes '$path', which no scanned document holds"
+                ).log()
+            } else {
+                metaIndex.addColumn(field, keyValue)
+            }
+        }
+    }
+
+    /** The paths of the fields that an index covers, in key order, each with the value of its key. */
+    private fun indexedPaths(
+        indexDocument: Map<*, *>,
+        key: Map<*, *>,
+    ): List<Pair<String, Any>> {
+        val paths: MutableList<Pair<String, Any>> = ArrayList()
+        for ((keyPath: Any?, keyValue: Any?) in key) {
+            when (keyPath) {
+                // A text index's key holds _fts and _ftsx in place of the fields it covers, which are its weights' keys
+                TEXT_INDEX_KEY -> {
+                    val weights: Map<*, *> = indexDocument[KEY_WEIGHTS] as? Map<*, *> ?: emptyMap<Any, Any>()
+                    for (weightedPath: Any? in weights.keys) {
+                        paths.add(weightedPath.toString() to TEXT_INDEX_KIND)
+                    }
+                }
+
+                TEXT_INDEX_TERMS_KEY -> {}
+
+                // A wildcard key covers everything under the field that it names
+                else -> if (keyValue != null) {
+                    paths.add(keyPath.toString().removeSuffix(WILDCARD_SUFFIX) to keyValue)
+                }
+            }
+        }
+        return paths
+    }
+
     companion object {
         private val LOGGER: Logger = slf4jLogger()
+
+        private const val PRIMARY_KEY_NAME = "_id_"
 
         private const val KEY_NAME = "name"
         private const val KEY_UNIQUE = "unique"
         private const val KEY_KEY = "key"
+        private const val KEY_WEIGHTS = "weights"
+
+        /** The entries of an index document that describe the document itself rather than how the index works. */
+        private val NOT_OPTIONS: Set<String> = setOf("v", KEY_NAME, "ns")
+
+        private const val TEXT_INDEX_KEY = "_fts"
+        private const val TEXT_INDEX_TERMS_KEY = "_ftsx"
+        private const val TEXT_INDEX_KIND = "text"
+        private const val WILDCARD_SUFFIX = ".\$**"
     }
 }
