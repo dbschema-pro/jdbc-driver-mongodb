@@ -5,7 +5,6 @@ import com.wisecoders.common_lib.common_slf4j.slf4jLogger
 import com.wisecoders.jdbc.mongodb.ScanStrategy
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedFindIterable
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedMongoCollection
-import org.bson.types.ObjectId
 import org.slf4j.Logger
 
 /**
@@ -82,10 +81,21 @@ class MetaCollection(
         javaType = TYPE_OBJECT
         val idField = MetaField(this, "_id")
         idField.isMandatory = true
-        idField.setTypeClass(ObjectId::class.java)
+        // MongoDB gives a document without an _id an ObjectId, so that is the type of an _id that no document shows
+        idField.typeNameWhenNoneObserved = "objectId"
         fields.add(idField)
         val pkId = createMetaIndex("_id_", true, false)
         pkId.addColumn(idField)
+    }
+
+    /** Points the indexes at [replacement], a field that took the place of [replaced] under the same name. */
+    internal fun replaceInIndexes(
+        replaced: MetaField,
+        replacement: MetaField,
+    ) {
+        for (index: MetaIndex in metaIndexes) {
+            index.metaFields.replaceAll { field: MetaField -> if (field === replaced) { replacement } else { field } }
+        }
     }
 
     fun scanIndexes(mongoCollection: WrappedMongoCollection<*>) {

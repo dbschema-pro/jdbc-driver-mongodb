@@ -37,27 +37,6 @@ open class MetaObject internal constructor(
         return field
     }
 
-    private fun createField(
-        name: String,
-        typeName: String?,
-        javaType: Int,
-        mandatory: Boolean,
-        sortFields: Boolean
-    ): MetaField {
-        for (field in fields) {
-            if (field.name == name) return field
-        }
-        val field = MetaField(this, name)
-        field.typeName = typeName
-        field.javaType = javaType
-        field.isMandatory = mandatory
-        fields.add(field)
-        if (sortFields) {
-            fields.sortWith(FIELDS_COMPARATOR)
-        }
-        return field
-    }
-
     private fun createObjectField(
         name: String,
         mandatory: Boolean,
@@ -222,53 +201,48 @@ open class MetaObject internal constructor(
 
     private var isFirstDiscover = true
 
-    protected fun scanDocument(
+    internal fun scanDocument(
         objDocument: Any?,
         sortFields: Boolean,
         level: Int
     ) {
         if (level < DISCOVER_CHILD_CASCADE_DEEPNESS && objDocument is Map<*, *>) {
             for (key in objDocument.keys) {
+                val name: String = key.toString()
                 val value = objDocument[key]
                 if (value is Map<*, *>) {
                     // "suburbs":[ { name: "Scarsdale" }, { name: "North Hills" } ] WOULD GENERATE SUB-ENTITIES 0,1,2,... FOR EACH LIST ENTRY. SKIP THIS
                     if (Util.allKeysAreNumbers(value)) {
-                        val childrenMap = createArrayField(key.toString(), "array[int]", isFirstDiscover, sortFields)
+                        val childrenMap: MetaObject = scannedObjectField(name, TYPE_ARRAY, sortFields)
+                        childrenMap.observeType("array[int]")
                         for (subKey in value.keys) {
                             childrenMap.scanDocument(value[subKey], sortFields, level + 1)
                         }
                     } else {
-                        val childrenMap = createObjectField(key.toString(), isFirstDiscover, sortFields)
+                        val childrenMap: MetaObject = scannedObjectField(name, TYPE_OBJECT, sortFields)
+                        childrenMap.observeType("object")
                         childrenMap.scanDocument(value, sortFields, level + 1)
                     }
                 } else if (value is List<*>) {
                     val cls = Util.getListElementsClass(value)
                     if (cls == MutableMap::class.java) {
-                        val subDocument = createArrayField(key.toString(), "array[object]", isFirstDiscover, sortFields)
+                        val subDocument: MetaObject = scannedObjectField(name, TYPE_ARRAY, sortFields)
+                        subDocument.observeType("array[object]")
                         for (child in value) {
                             subDocument.scanDocument(child, sortFields, level + 1)
                         }
                     } else if (cls == null || cls == Any::class.java) {
-                        createField(key as String, "array", 2003, isFirstDiscover, sortFields)
+                        scannedField(name, sortFields).observeType("array")
                     } else {
-                        val field = createField(
-                            key as String,
-                            "array[" + cls.simpleName.lowercase() + "]",
-                            2003,
-                            isFirstDiscover,
-                            sortFields
-                        )
+                        val field: MetaField = scannedField(name, sortFields)
+                        field.observeType("array[" + cls.simpleName.lowercase() + "]")
                         if (value.isNotEmpty() && value[0] is ObjectId) {
                             field.setObjectId(value[0] as ObjectId?)
                         }
                     }
                 } else {
-                    var field = getField(key as String)
-                    if (field == null) {
-                        field = createField(key, sortFields)
-                        field.isMandatory = isFirstDiscover
-                    }
-                    field.setTypeFromValue(value)
+                    val field: MetaField = scannedField(name, sortFields)
+                    field.observe(value)
                     // VALUES WHICH ARE OBJECTID AND ARE NOT _id IN THE ROOT MAP
                     if (value is ObjectId && "_id" != field.nameWithPath) {
                         field.setObjectId(value)
@@ -288,6 +262,50 @@ open class MetaObject internal constructor(
             }
         }
         isFirstDiscover = false
+    }
+
+    /** The field of this name that the scan records values in, created when no document has held it yet. */
+    private fun scannedField(
+        name: String,
+        sortFields: Boolean,
+    ): MetaField {
+        val existing: MetaField? = getField(name)
+        if (existing != null) {
+            return existing
+        }
+        val field: MetaField = createField(name, sortFields)
+        field.isMandatory = isFirstDiscover
+        return field
+    }
+
+    /**
+     * The field of this name that the scan records sub-documents in. A field that has held only scalars so far
+     * turns into an object field in the same place, so the name keeps one field that holds both what the scalars
+     * taught and the sub-documents' children.
+     */
+    private fun scannedObjectField(
+        name: String,
+        javaType: Int,
+        sortFields: Boolean,
+    ): MetaObject {
+        val existing: MetaField? = getField(name)
+        if (existing is MetaObject) {
+            return existing
+        }
+        val objectField = MetaObject(this, name)
+        objectField.javaType = javaType
+        if (existing == null) {
+            objectField.isMandatory = isFirstDiscover
+            fields.add(objectField)
+            if (sortFields) {
+                fields.sortWith(FIELDS_COMPARATOR)
+            }
+        } else {
+            objectField.takeOverScanOf(existing)
+            fields[fields.indexOf(existing)] = objectField
+            metaCollection.replaceInIndexes(existing, objectField)
+        }
+        return objectField
     }
 
     override val metaCollection: MetaCollection
