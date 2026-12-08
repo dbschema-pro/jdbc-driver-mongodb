@@ -95,12 +95,24 @@ object Util {
         return null
     }
 
-    fun getBsonType(bsonDefinition: Document): String {
-        val bsonTypeObj = bsonDefinition["bsonType"]
-        return if (bsonTypeObj is List<*>) {
-            bsonTypeObj[0].toString()
-        } else {
-            bsonTypeObj.toString()
+    /**
+     * The type that a `$jsonSchema` property allows. A property that also allows null reports its other type, and one
+     * that allows any type, or several, reports `mixed`.
+     */
+    fun getBsonType(
+        bsonDefinition: Document,
+    ): String {
+        val types: List<String> = when (val bsonTypeObj: Any? = bsonDefinition["bsonType"]) {
+            null -> emptyList()
+            is List<*> -> bsonTypeObj.map { type: Any? -> type.toString() }
+            else -> listOf(bsonTypeObj.toString())
+        }
+        val typesBesidesNull: List<String> = types.filter { type: String -> type != "null" }
+        return when {
+            types.isEmpty() && bsonDefinition.containsKey("properties") -> "object"
+            typesBesidesNull.size == 1 -> typesBesidesNull[0]
+            types.isNotEmpty() && typesBesidesNull.isEmpty() -> "null"
+            else -> "mixed"
         }
     }
 

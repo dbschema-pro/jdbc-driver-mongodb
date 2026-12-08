@@ -25,10 +25,17 @@ open class MetaObject internal constructor(
         return null
     }
 
+    /** The field of this name, created when there is none yet. */
     private fun createField(
         name: String?,
-        sortFields: Boolean
+        sortFields: Boolean,
     ): MetaField {
+        if (name != null) {
+            val existing: MetaField? = getField(name)
+            if (existing != null) {
+                return existing
+            }
+        }
         val field = MetaField(this, name)
         fields.add(field)
         if (sortFields) {
@@ -40,19 +47,17 @@ open class MetaObject internal constructor(
     private fun createObjectField(
         name: String,
         mandatory: Boolean,
-        sortFields: Boolean
+        sortFields: Boolean,
     ): MetaObject {
-        for (field in fields) {
-            if (field is MetaObject && field.name == name) return field
+        val existing: MetaField? = getField(name)
+        if (existing is MetaObject) {
+            return existing
         }
         val json = MetaObject(this, name)
         json.typeName = "object"
         json.javaType = TYPE_OBJECT
-        fields.add(json)
-        if (sortFields) {
-            fields.sortWith(FIELDS_COMPARATOR)
-        }
         json.isMandatory = mandatory
+        placeObjectField(json, existing, sortFields)
         return json
     }
 
@@ -60,20 +65,38 @@ open class MetaObject internal constructor(
         name: String,
         typeName: String?,
         mandatoryIfNew: Boolean,
-        sortFields: Boolean
+        sortFields: Boolean,
     ): MetaObject {
-        for (field in fields) {
-            if (field is MetaObject && field.name == name) return field
+        val existing: MetaField? = getField(name)
+        if (existing is MetaObject) {
+            return existing
         }
         val json = MetaObject(this, name)
         json.typeName = typeName
         json.javaType = TYPE_ARRAY
         json.isMandatory = mandatoryIfNew
-        fields.add(json)
-        if (sortFields) {
-            fields.sortWith(FIELDS_COMPARATOR)
-        }
+        placeObjectField(json, existing, sortFields)
         return json
+    }
+
+    /**
+     * Adds [objectField], or puts it in the place of [replaced], a field of the same name that holds no sub-fields,
+     * so the name keeps one field, and the indexes that hold [replaced] hold [objectField] instead.
+     */
+    private fun placeObjectField(
+        objectField: MetaObject,
+        replaced: MetaField?,
+        sortFields: Boolean,
+    ) {
+        if (replaced == null) {
+            fields.add(objectField)
+            if (sortFields) {
+                fields.sortWith(FIELDS_COMPARATOR)
+            }
+        } else {
+            fields[fields.indexOf(replaced)] = objectField
+            metaCollection.replaceInIndexes(replaced, objectField)
+        }
     }
 
     override fun collectFieldsWithObjectId(unsolvedFields: MutableList<MetaField>) {
@@ -195,7 +218,9 @@ open class MetaObject internal constructor(
         if (document != null) {
             for ((key, value) in document) {
                 if (value != null) {
-                    val mandatory = requiredFields != null && requiredFields.contains(key)
+                    // Every document holds an _id, whether or not the validator requires one
+                    val isDocumentId: Boolean = this is MetaCollection && key == "_id"
+                    val mandatory = isDocumentId || (requiredFields != null && requiredFields.contains(key))
                     visitValidatorNode(key, mandatory, value as Document, sortFields)
                 }
             }
@@ -300,15 +325,10 @@ open class MetaObject internal constructor(
         objectField.javaType = javaType
         if (existing == null) {
             objectField.isMandatory = isFirstDiscover
-            fields.add(objectField)
-            if (sortFields) {
-                fields.sortWith(FIELDS_COMPARATOR)
-            }
         } else {
             objectField.takeOverScanOf(existing)
-            fields[fields.indexOf(existing)] = objectField
-            metaCollection.replaceInIndexes(existing, objectField)
         }
+        placeObjectField(objectField, existing, sortFields)
         return objectField
     }
 
