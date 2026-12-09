@@ -1296,7 +1296,7 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
                         "1",  //KEY_SEQ 1,2
                         "" + DatabaseMetaData.importedKeyNoAction,  //UPDATE_RULE
                         "" + DatabaseMetaData.importedKeyNoAction,  //DELETE_RULE
-                        "Relationship",  //FK_NAME
+                        iReference.name,  //FK_NAME
                         null,  //PK_NAME
                         "" + DatabaseMetaData.importedKeyInitiallyImmediate //DEFERRABILITY
                     )
@@ -1369,7 +1369,7 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
                     "1",  //KEY_SEQ 1,2
                     "" + DatabaseMetaData.importedKeyNoAction,  //UPDATE_RULE
                     "" + DatabaseMetaData.importedKeyNoAction,  //DELETE_RULE
-                    "Relationship",  //FK_NAME
+                    reference.name,  //FK_NAME
                     null,  //PK_NAME
                     "" + DatabaseMetaData.importedKeyInitiallyImmediate //DEFERRABILITY
                 )

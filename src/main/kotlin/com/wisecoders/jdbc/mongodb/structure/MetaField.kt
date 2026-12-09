@@ -113,7 +113,14 @@ open class MetaField internal constructor(
             return pkColumnName
         }
 
+    // The scan finds a reference once per document that shows it, and each would otherwise become a relationship
     fun createReferenceTo(pkCollection: MetaCollection): MetaReference {
+        val existing: MetaReference? = references.firstOrNull { reference: MetaReference ->
+            reference.pkCollection === pkCollection
+        }
+        if (existing != null) {
+            return existing
+        }
         val ifk = MetaReference(this, pkCollection)
         references.add(ifk)
         return ifk
