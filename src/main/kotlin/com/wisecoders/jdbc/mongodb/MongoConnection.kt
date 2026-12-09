@@ -442,12 +442,12 @@ class MongoConnection internal constructor(@JvmField val client: WrappedMongoCli
     }
 
     fun createContext(): Context? {
-        // System.setProperty("polyglot.engine.WarnInterpreterOnly", "false");
         // Without this it doesn't find the JS or Truffle
         Thread.currentThread().contextClassLoader = Context::class.java.classLoader
         //https://github.com/oracle/graaljs/issues/214
         if (context == null) {
-            context = Context.newBuilder("js").allowAllAccess(true).build()
+            // The host application records the interpreter-only warning, printed to standard error, as an error
+            context = Context.newBuilder("js").allowAllAccess(true).option("engine.WarnInterpreterOnly", "false").build()
         }
         return context
     }

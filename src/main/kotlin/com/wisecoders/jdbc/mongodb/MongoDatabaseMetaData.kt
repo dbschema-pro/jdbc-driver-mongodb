@@ -144,7 +144,7 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
             // insert, or it can be omitted, in which case MongoDB generates a unique value.
             val collection = con.client.getDatabase(catalogName).getMetaCollection(tableName)
 
-            LOGGER.atInfo().setMessage("Export Collection '$tableName' fields").log()
+            LOGGER.atDebug().setMessage { "Export Collection '$tableName' fields" }.log()
             if (collection != null) {
                 for (field in collection.fields) {
                     if (columnNamePattern == null || columnNamePattern == field.name) {
@@ -162,7 +162,7 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
         result: ArrayResultSet,
         field: MetaField,
     ) {
-        LOGGER.atInfo().setMessage("Export Collection '" + collection.name + "' field '" + field.nameWithPath + "'").log()
+        LOGGER.atTrace().setMessage { "Export Collection '${collection.name}' field '${field.nameWithPath}'" }.log()
         result.addRow(
             listOf(
                 collection.metaDatabase.name,  // "TABLE_CAT",

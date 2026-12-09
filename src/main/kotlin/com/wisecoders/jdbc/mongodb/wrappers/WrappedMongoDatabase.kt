@@ -166,11 +166,7 @@ class WrappedMongoDatabase internal constructor(
     private inner class GetCollectionProxyExecutable : ProxyExecutable {
         override fun execute(vararg args: Value): Any? {
             if (args.size == 1 && args[0].isString) {
-                LOGGER.atInfo().setMessage(
-                    "Get collection " + args[0].asString() + " " + getCollection(
-                        args[0].asString()
-                    )
-                ).log()
+                LOGGER.atDebug().setMessage { "Get collection " + args[0].asString() }.log()
                 return getCollection(args[0].asString())
             }
             return null

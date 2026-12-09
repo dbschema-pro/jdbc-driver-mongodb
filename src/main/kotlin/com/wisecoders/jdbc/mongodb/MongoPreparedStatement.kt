@@ -79,7 +79,7 @@ class MongoPreparedStatement : PreparedStatement {
     override fun executeQuery(query: String): ResultSet {
         var query = query
         checkClosed()
-        LOGGER.atInfo().setMessage("Execute $query").log()
+        LOGGER.atDebug().setMessage { "Execute $query" }.log()
         if (lastResultSet != null) {
             lastResultSet!!.close()
         }

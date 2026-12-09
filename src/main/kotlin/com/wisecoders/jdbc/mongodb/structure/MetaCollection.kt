@@ -149,9 +149,9 @@ class MetaCollection(
         for ((path: String, keyValue: Any) in indexedPaths(indexDocument, key)) {
             val field: MetaField? = findFieldByPath(path)
             if (field == null) {
-                LOGGER.atInfo().setMessage(
+                LOGGER.atDebug().setMessage {
                     "Index '$indexName' of collection $nameWithPath indexes '$path', which no scanned document holds"
-                ).log()
+                }.log()
             } else {
                 metaIndex.addColumn(field, keyValue)
             }

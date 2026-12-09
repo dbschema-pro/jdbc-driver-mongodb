@@ -1,5 +1,6 @@
 package com.wisecoders.jdbc.mongodb
 
+import com.mongodb.ConnectionString
 import com.wisecoders.common_lib.common_slf4j.slf4jLogger
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedMongoClient
 import java.sql.Connection
@@ -38,10 +39,6 @@ class JdbcDriver : Driver {
         if (url.startsWith("jdbc:")) {
             url = url.substring("jdbc:".length)
         }
-        LOGGER.atInfo()
-            .setMessage { "Connect URL: $url" }
-            .log()
-
         var idx: Int
         var scan = ScanStrategy.fast
         var expand = false
@@ -93,7 +90,15 @@ class JdbcDriver : Driver {
             databaseName = urlWithoutParams.substring(idx + 1)
         }
 
-        LOGGER.atInfo().setMessage("MongoClient URL: $url rewritten as $newUrl").log()
+        // The URL text stays out of the log, since it may hold a password and a trust store password
+        LOGGER.atInfo().setMessage {
+            try {
+                val parsed = ConnectionString(newUrl)
+                "Connect to hosts ${parsed.hosts}, database ${parsed.database}"
+            } catch (e: IllegalArgumentException) {
+                "Connect to a URL that does not parse: ${e.javaClass.simpleName}"
+            }
+        }.log()
         val client = WrappedMongoClient(newUrl, info, databaseName, scan, expand, sortFields)
         return MongoConnection(client)
     }
