@@ -16,13 +16,34 @@ open class MetaObject internal constructor(
     name: String?
 ) : MetaField(parentObject, name) {
 
-    val fields: MutableList<MetaField> = ArrayList()
+    private val fieldList: MutableList<MetaField> = ArrayList()
+    private val fieldsByName: MutableMap<String, MetaField> = HashMap()
+
+    /**
+     * The fields that no scanned document has shown to be optional yet. A document can clear only these, so the
+     * check after each document walks them alone rather than every field that the collection has shown.
+     */
+    private val mandatoryCandidates: MutableList<MetaField> = ArrayList()
+
+    val fields: List<MetaField>
+        get() = fieldList
 
     private fun getField(name: String): MetaField? {
-        for (field in fields) {
-            if (field.name == name) return field
+        return fieldsByName[name]
+    }
+
+    protected fun addField(
+        field: MetaField,
+        sortFields: Boolean,
+    ) {
+        if (sortFields) {
+            val position: Int = fieldList.binarySearch(field, FIELDS_COMPARATOR)
+            fieldList.add(if (position < 0) -(position + 1) else position, field)
+        } else {
+            fieldList.add(field)
         }
-        return null
+        fieldsByName[field.name] = field
+        mandatoryCandidates.add(field)
     }
 
     /** The field of this name, created when there is none yet. */
@@ -37,10 +58,7 @@ open class MetaObject internal constructor(
             }
         }
         val field = MetaField(this, name)
-        fields.add(field)
-        if (sortFields) {
-            fields.sortWith(FIELDS_COMPARATOR)
-        }
+        addField(field, sortFields)
         return field
     }
 
@@ -89,12 +107,12 @@ open class MetaObject internal constructor(
         sortFields: Boolean,
     ) {
         if (replaced == null) {
-            fields.add(objectField)
-            if (sortFields) {
-                fields.sortWith(FIELDS_COMPARATOR)
-            }
+            addField(objectField, sortFields)
         } else {
-            fields[fields.indexOf(replaced)] = objectField
+            fieldList[fieldList.indexOf(replaced)] = objectField
+            fieldsByName[objectField.name] = objectField
+            mandatoryCandidates.remove(replaced)
+            mandatoryCandidates.add(objectField)
             metaCollection.replaceInIndexes(replaced, objectField)
         }
     }
@@ -284,10 +302,11 @@ open class MetaObject internal constructor(
                     }
                 }
             }
-            for (field in fields) {
+            mandatoryCandidates.removeIf { field: MetaField ->
                 if (!objDocument.containsKey(field.name)) {
                     field.isMandatory = false
                 }
+                !field.isMandatory
             }
         }
         isFirstDiscover = false

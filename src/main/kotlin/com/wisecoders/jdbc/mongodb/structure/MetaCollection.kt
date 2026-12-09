@@ -87,7 +87,7 @@ class MetaCollection(
         idField.isMandatory = true
         // MongoDB gives a document without an _id an ObjectId, so that is the type of an _id that no document shows
         idField.typeNameWhenNoneObserved = "objectId"
-        fields.add(idField)
+        addField(idField, sortFields = false)
         val pkId = createMetaIndex(PRIMARY_KEY_NAME, pk = true, unique = false)
         pkId.addColumn(idField, keyValue = 1)
     }
