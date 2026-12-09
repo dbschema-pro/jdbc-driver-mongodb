@@ -821,6 +821,12 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         mongoCollection.drop()
     }
 
+    // collStats is deprecated in favor of the $collStats stage, but answers storageSize and totalIndexSize
+    // at the top level, where mongosh's stats() puts them
+    fun stats(): Document {
+        return wrappedMongoDatabase.runCommand(Document("collStats", mongoCollection.namespace.collectionName))
+    }
+
 
     fun ensureIndex(keys: Map<*, *>?): String {
         return createIndex(keys)

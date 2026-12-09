@@ -9,6 +9,7 @@ import com.wisecoders.common_jdbc.jvm.result_set.ObjectAsResultSet
 import com.wisecoders.common_jdbc.jvm.result_set.OkResultSet
 import com.wisecoders.common_jdbc.jvm.result_set.ResultSetIterator2
 import com.wisecoders.common_lib.common_slf4j.slf4jLogger
+import com.wisecoders.jdbc.mongodb.GraalConvertor.convertMap
 import com.wisecoders.jdbc.mongodb.Util.readStringFromInputStream
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedMongoClient
 import com.wisecoders.jdbc.mongodb.wrappers.WrappedMongoCollection
@@ -37,6 +38,7 @@ import java.util.Calendar
 import java.util.regex.Pattern
 import org.bson.Document
 import org.bson.json.JsonParseException
+import org.graalvm.polyglot.Value
 import org.slf4j.Logger
 
 /**
@@ -130,18 +132,12 @@ class MongoPreparedStatement : PreparedStatement {
         }
         try {
             val context = connection.createContext()
-            var dbIsSet = false
             val bindings = context!!.getBindings("js")
             for (db in connection.databases) {
                 bindings.putMember(db.name, db)
-                if (connection.catalog == db.name) {
-                    bindings.putMember("db", db)
-                    dbIsSet = true
-                }
             }
-            if (!dbIsSet) {
-                bindings.putMember("db", connection.getDatabase("admin"))
-            }
+            // The catalog may name a database that the server does not list yet, because it holds no collection
+            bindings.putMember("db", connection.getDatabase(connection.catalog))
             bindings.putMember("client", connection)
             val initScript = readStringFromInputStream(
                 MongoPreparedStatement::class.java.getResourceAsStream("init.js")
@@ -152,6 +148,10 @@ class MongoPreparedStatement : PreparedStatement {
             var obj: Any? = value
             if (value.isHostObject) {
                 obj = value.asHostObject()
+            } else if (value.hasArrayElements()) {
+                obj = value.toRows()
+            } else if (value.isString) {
+                obj = value.asString()
             }
             if (obj is AggregateIterable<*>) {
                 obj = obj.allowDiskUse(true)
@@ -1019,6 +1019,29 @@ class MongoPreparedStatement : PreparedStatement {
             } else {
                 message
             }
+        }
+
+        /**
+         * A JavaScript array becomes one row per element, as mongosh prints one entry per element. A JavaScript
+         * object becomes a [Document], so the row has the same shape as a document that a find() answers.
+         */
+        private fun Value.toRows(): List<Any?> {
+            val rows: MutableList<Any?> = mutableListOf()
+            for (index: Long in 0 until arraySize) {
+                val element: Value = getArrayElement(index)
+                val row: Any? = if (element.isHostObject) {
+                    element.asHostObject()
+                } else {
+                    val guestValue: Any? = element.`as`(Any::class.java)
+                    if (guestValue is Map<*, *>) {
+                        Document(convertMap(guestValue))
+                    } else {
+                        guestValue
+                    }
+                }
+                rows.add(row)
+            }
+            return rows
         }
 
         private fun stripGetCollection(collectionRef: String): String {

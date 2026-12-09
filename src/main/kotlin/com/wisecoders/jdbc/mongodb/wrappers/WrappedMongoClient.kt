@@ -118,7 +118,7 @@ class WrappedMongoClient(
         if (cachedDatabases.containsKey(dbName)) {
             return cachedDatabases[dbName]!!
         }
-        val db = WrappedMongoDatabase(mongoClient.getDatabase(dbName), scanStrategy, sortFields)
+        val db = WrappedMongoDatabase(mongoClient.getDatabase(dbName), scanStrategy, sortFields, this)
         cachedDatabases[dbName] = db
         return db
     }

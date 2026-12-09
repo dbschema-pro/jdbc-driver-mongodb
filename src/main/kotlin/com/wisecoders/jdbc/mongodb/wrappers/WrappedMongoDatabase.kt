@@ -15,6 +15,7 @@ import com.wisecoders.jdbc.mongodb.Util.getByPath
 import com.wisecoders.jdbc.mongodb.structure.MetaCollection
 import com.wisecoders.jdbc.mongodb.structure.MetaDatabase
 import org.bson.Document
+import org.bson.conversions.Bson
 import org.graalvm.polyglot.Value
 import org.graalvm.polyglot.proxy.ProxyExecutable
 import org.graalvm.polyglot.proxy.ProxyObject
@@ -30,6 +31,7 @@ class WrappedMongoDatabase internal constructor(
     private val mongoDatabase: MongoDatabase,
     private val scanStrategy: ScanStrategy,
     private val sortFields: Boolean,
+    private val client: WrappedMongoClient,
 ) :
     ProxyObject {
     val metaDatabase: MetaDatabase = MetaDatabase(mongoDatabase.name)
@@ -115,6 +117,13 @@ class WrappedMongoDatabase internal constructor(
             "listCollections" -> ListCollectionsProxyExecutable()
             "getViewSource" -> GetViewSourceProxyExecutable()
             "getName" -> GetNameProxyExecutable()
+            "getCollectionNames" -> GetCollectionNamesProxyExecutable()
+            "getCollectionInfos" -> GetCollectionInfosProxyExecutable()
+            "getSiblingDB" -> GetSiblingDbProxyExecutable()
+            "adminCommand" -> AdminCommandProxyExecutable()
+            "aggregate" -> AggregateProxyExecutable()
+            "stats" -> StatsProxyExecutable()
+            "version" -> VersionProxyExecutable()
             else -> getCollection(key)
         }
     }
@@ -242,6 +251,55 @@ class WrappedMongoDatabase internal constructor(
         }
     }
 
+    private inner class GetCollectionNamesProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.isEmpty()) { "getCollectionNames takes no arguments" }
+            return mongoDatabase.listCollectionNames().into(mutableListOf()).sorted()
+        }
+    }
+
+    private inner class GetCollectionInfosProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.isEmpty()) { "getCollectionInfos takes no arguments; filters are not supported" }
+            return mongoDatabase.listCollections().into(mutableListOf())
+        }
+    }
+
+    private inner class GetSiblingDbProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.size == 1 && args[0].isString) { "getSiblingDB takes one database name" }
+            return client.getDatabase(args[0].asString())
+        }
+    }
+
+    private inner class AdminCommandProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.size == 1 && args[0].hasMembers()) { "adminCommand takes one command document" }
+            return client.getDatabase("admin").runCommand(toBson(args[0].`as`(MutableMap::class.java)))
+        }
+    }
+
+    private inner class AggregateProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.size == 1 && args[0].hasArrayElements()) { "aggregate on a database takes one pipeline array" }
+            return mongoDatabase.aggregate(toList(args[0].`as`(List::class.java)))
+        }
+    }
+
+    private inner class StatsProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.isEmpty()) { "stats takes no arguments" }
+            return runCommand(Document("dbStats", 1))
+        }
+    }
+
+    private inner class VersionProxyExecutable : ProxyExecutable {
+        override fun execute(vararg args: Value): Any {
+            require(args.isEmpty()) { "version takes no arguments" }
+            return runCommand(Document("buildInfo", 1)).getString("version")
+        }
+    }
+
     private inner class GetViewSourceProxyExecutable : ProxyExecutable {
         override fun execute(vararg args: Value): Any? {
             if (args.size == 1 && args[0].isString) {
@@ -279,6 +337,12 @@ class WrappedMongoDatabase internal constructor(
 
     fun listCollections(): ListCollectionsIterable<Document> {
         return mongoDatabase.listCollections()
+    }
+
+    fun runCommand(
+        command: Bson,
+    ): Document {
+        return mongoDatabase.runCommand(command)
     }
 
     fun createCollection(s: String) {

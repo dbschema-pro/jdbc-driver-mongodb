@@ -31,6 +31,8 @@ var ISODate = function( str ) {
     return com.wisecoders.jdbc.mongodb.IsoDateParser.parse( String( str ) );
 };
 
+// The catalog is what binds db at the start of every later statement, as the statement form `use other` does.
 var use = function(str){
+    client.setCatalog( String(str) );
     globalThis.db = client.getDatabase( String(str) );
 }
