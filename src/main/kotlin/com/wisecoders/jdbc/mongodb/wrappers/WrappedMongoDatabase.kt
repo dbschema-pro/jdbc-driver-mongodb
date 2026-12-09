@@ -135,11 +135,12 @@ class WrappedMongoDatabase internal constructor(
 
     private inner class CreateViewProxyExecutable : ProxyExecutable {
         override fun execute(vararg args: Value): Any? {
-            if (args.size == 3 && args[0].isString && args[1].isString && args[2].hasArrayElements()) {
-                mongoDatabase.createView(
-                    args[0].asString(), args[1].asString(), toList(args[2])
-                )
+            require(args.size == 3 && args[0].isString && args[1].isString && args[2].hasArrayElements()) {
+                "createView takes a view name, a source collection name and a pipeline array; options are not supported"
             }
+            mongoDatabase.createView(
+                args[0].asString(), args[1].asString(), toList(args[2].`as`(List::class.java))
+            )
             return null
         }
     }
