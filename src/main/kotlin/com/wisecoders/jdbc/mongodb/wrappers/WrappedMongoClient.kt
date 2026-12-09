@@ -151,6 +151,9 @@ class WrappedMongoClient(
             list.remove("system.users")
             list.remove("system.views")
             list.remove("system.version")
+            // A bucket collection is how the server stores a time-series collection; users read and write the
+            // time-series collection only, and a write to its buckets corrupts it.
+            list.removeAll { name: String -> name.startsWith("system.buckets.") }
         } catch (ex: Throwable) {
             LOGGER.atError().setMessage(
                 "Cannot list collection names for $databaseName. "
