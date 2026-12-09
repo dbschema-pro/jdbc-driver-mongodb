@@ -74,10 +74,14 @@ class MongoDatabaseMetaData internal constructor(private val con: MongoConnectio
         catalogName: String,
         resultSet: ArrayResultSet,
     ) {
+        // listCollectionNames answers the views too, and each view is reported once, as a VIEW
+        val viewNames: List<String> = con.client.getViewNames(catalogName)
         for (tableName in con.client.getCollectionNames(catalogName)) {
-            resultSet.addRow(createTableRow(catalogName, tableName, "TABLE"))
+            if (tableName !in viewNames) {
+                resultSet.addRow(createTableRow(catalogName, tableName, "TABLE"))
+            }
         }
-        for (tableName in con.client.getViewNames(catalogName)) {
+        for (tableName in viewNames) {
             resultSet.addRow(createTableRow(catalogName, tableName, "VIEW"))
         }
     }

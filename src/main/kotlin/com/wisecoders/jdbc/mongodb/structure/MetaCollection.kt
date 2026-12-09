@@ -34,9 +34,12 @@ class MetaCollection(
         mongoCollection: WrappedMongoCollection<*>,
         strategy: ScanStrategy,
         sortFields: Boolean,
+        scanIndexes: Boolean,
     ): MetaCollection {
         scanDocuments(mongoCollection, strategy, sortFields)
-        scanIndexes(mongoCollection)
+        if (scanIndexes) {
+            scanIndexes(mongoCollection)
+        }
         return this
     }
 

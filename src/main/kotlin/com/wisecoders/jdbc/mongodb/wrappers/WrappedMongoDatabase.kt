@@ -5,6 +5,7 @@ import com.mongodb.client.ListCollectionsIterable
 import com.mongodb.client.MongoDatabase
 import com.mongodb.client.MongoIterable
 import com.mongodb.client.model.CreateCollectionOptions
+import com.mongodb.client.model.Filters
 import com.mongodb.client.model.ValidationOptions
 import com.wisecoders.common_lib.common_slf4j.slf4jLogger
 import com.wisecoders.jdbc.mongodb.GraalConvertor.toBson
@@ -78,8 +79,16 @@ class WrappedMongoDatabase internal constructor(
         val metaCollection = metaDatabase.getMetaCollection(collectionName)
         if (metaCollection == null) {
             try {
+                // The server refuses listIndexes on a view, which has documents but no indexes
+                val isView: Boolean = mongoDatabase.listCollections()
+                    .filter(Filters.eq("name", collectionName)).first()?.get("type") == "view"
                 return metaDatabase.createMetaCollection(collectionName, true)
-                    .scanDocumentsAndIndexes(getCollection(collectionName), scanStrategy, sortFields)
+                    .scanDocumentsAndIndexes(
+                        mongoCollection = getCollection(collectionName),
+                        strategy = scanStrategy,
+                        sortFields = sortFields,
+                        scanIndexes = !isView,
+                    )
             } catch (ex: Throwable) {
                 LOGGER.atError().setMessage(
                     "Error discovering collection " + mongoDatabase.name + "." + collectionName + ". "
@@ -253,9 +262,7 @@ class WrappedMongoDatabase internal constructor(
                             addComma = true
                         }
                         sb.append("\n\t]\n)")
-                        val ret = Document()
-                        ret["source"] = sb.toString()
-                        return ret
+                        return sb.toString()
                     }
                 }
             }
