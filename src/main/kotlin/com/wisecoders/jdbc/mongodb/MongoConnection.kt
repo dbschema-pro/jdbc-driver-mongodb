@@ -435,6 +435,8 @@ class MongoConnection internal constructor(@JvmField val client: WrappedMongoCli
         try {
             client.pingServer()
         } catch (ex: Throwable) {
+            // No caller can close a connection that was never returned, and its MongoClient may be shared
+            client.close()
             throw SQLException(ex.localizedMessage, ex)
         }
     }

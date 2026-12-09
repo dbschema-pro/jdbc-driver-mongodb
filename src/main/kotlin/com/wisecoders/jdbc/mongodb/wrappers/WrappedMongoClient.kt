@@ -1,9 +1,7 @@
 package com.wisecoders.jdbc.mongodb.wrappers
 
-import com.mongodb.ConnectionString
 import com.mongodb.client.ListDatabasesIterable
 import com.mongodb.client.MongoClient
-import com.mongodb.client.MongoClients
 import com.mongodb.client.MongoIterable
 import com.wisecoders.common_lib.common_slf4j.slf4jLogger
 import com.wisecoders.jdbc.mongodb.ScanStrategy
@@ -14,7 +12,6 @@ import java.util.Properties
 import org.bson.BsonDocument
 import org.bson.BsonInt64
 import org.bson.Document
-import org.bson.UuidRepresentation
 import org.bson.conversions.Bson
 import org.slf4j.Logger
 
@@ -30,7 +27,9 @@ class WrappedMongoClient(
     expandResultSet: Boolean,
     sortFields: Boolean,
 ) {
-    private val mongoClient: MongoClient
+    internal val mongoClient: MongoClient
+    private val connectionString: String
+    private var isClosed: Boolean = false
     private val databaseName: String?
     val uRI: String
     private val scanStrategy: ScanStrategy
@@ -46,6 +45,7 @@ class WrappedMongoClient(
             mongoClient.getDatabase(if (!databaseName.isNullOrEmpty()) databaseName else "admin")
                 .runCommand(command)
             LOGGER.atInfo().setMessage("Connected successfully to server.").log()
+            return
         } catch (e: Throwable) {
             LOGGER.atWarn().setMessage("Initial ping failed, retrying on admin: ${e.message}").setCause(e).log()
         }
@@ -53,8 +53,13 @@ class WrappedMongoClient(
         LOGGER.atInfo().setMessage("Connected successfully to server.").log()
     }
 
+    // Other JDBC connections may share the MongoClient, so a second close must not release it again
+    @Synchronized
     fun close() {
-        mongoClient.close()
+        if (!isClosed) {
+            isClosed = true
+            SharedMongoClients.release(connectionString)
+        }
     }
 
     fun listDatabaseNames(): MongoIterable<String> {
@@ -95,23 +100,13 @@ class WrappedMongoClient(
     private val cachedDatabases: MutableMap<String, WrappedMongoDatabase> = HashMap()
 
     init {
-        val connectionString: ConnectionString = object : ConnectionString(injectCredentials(uri, prop)) {
-            override fun getMaxConnectionIdleTime(): Int {
-                return Int.MAX_VALUE
-            }
-
-            override fun getUuidRepresentation(): UuidRepresentation {
-                return UuidRepresentation.STANDARD
-            }
-        }
-
-        this.mongoClient = MongoClients.create(connectionString)
+        this.connectionString = injectCredentials(uri, prop)
+        this.mongoClient = SharedMongoClients.acquire(connectionString)
         this.databaseName = databaseName
         this.uRI = uri
         this.expandResultSet = expandResultSet
         this.scanStrategy = scanStrategy
         this.sortFields = sortFields
-        databaseNames
     }
 
     fun getDatabase(dbName: String): WrappedMongoDatabase {
@@ -191,7 +186,7 @@ class WrappedMongoClient(
 
         /**
          * Embeds the JDBC `user`/`password` properties into the connection string, because
-         * [ConnectionString] builds its credential while parsing: a URL with `authMechanism`
+         * [com.mongodb.ConnectionString] builds its credential while parsing: a URL with `authMechanism`
          * but no userinfo fails with "username can not be null" before an overridden
          * `getCredential()` could supply the username. Properties take precedence over
          * credentials embedded in the URL.
