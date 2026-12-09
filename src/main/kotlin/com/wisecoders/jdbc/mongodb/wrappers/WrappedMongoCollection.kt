@@ -36,8 +36,12 @@ import com.wisecoders.jdbc.mongodb.GraalConvertor.convertMap
 import com.wisecoders.jdbc.mongodb.GraalConvertor.toBson
 import com.wisecoders.jdbc.mongodb.GraalConvertor.toList
 import java.util.concurrent.TimeUnit
-import org.bson.BsonString
+import org.bson.BsonDocument
+import org.bson.BsonDocumentReader
+import org.bson.BsonValue
 import org.bson.Document
+import org.bson.codecs.Codec
+import org.bson.codecs.DecoderContext
 import org.bson.codecs.configuration.CodecRegistry
 import org.bson.conversions.Bson
 
@@ -212,8 +216,31 @@ class WrappedMongoCollection<TDocument : Any> internal constructor(
         return mongoCollection.distinct<Any>(fieldName, aClass)
     }
 
-    fun distinct(fieldName: String): DistinctIterable<*> {
-        return mongoCollection.distinct(fieldName, BsonString::class.java)
+    fun distinct(
+        fieldName: String,
+    ): List<Any?> {
+        return distinct(fieldName, null)
+    }
+
+    /**
+     * Every BSON type decodes as a [BsonValue], and the document codec then gives each value the Java type that
+     * find() answers for the same field: Integer, String, Date, ObjectId, ... The server answers all distinct values
+     * in one reply, so reading them into a list holds no more than that reply did.
+     */
+    fun distinct(
+        fieldName: String,
+        filter: Map<*, *>?,
+    ): List<Any?> {
+        val documentCodec: Codec<Document> = mongoCollection.codecRegistry.get(Document::class.java)
+        return mongoCollection.distinct(fieldName, toBson(filter), BsonValue::class.java)
+            .into(mutableListOf())
+            .map { value: BsonValue -> documentCodec.toJavaValue(value) }
+    }
+
+    private fun Codec<Document>.toJavaValue(
+        value: BsonValue,
+    ): Any? {
+        return decode(BsonDocumentReader(BsonDocument("value", value)), DecoderContext.builder().build())["value"]
     }
 
 
