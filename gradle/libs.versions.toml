@@ -2,9 +2,9 @@
 java = "25"
 slf4j = "2.0.17"
 graal = "25.0.2"
-wisecodersCommonGradle = "36.0.0"
-wisecodersCommonLib = "64.0.0"
-wisecodersCommonJdbc = "21.0.0"
+wisecodersCommonGradle = "37.0.0"
+wisecodersCommonLib = "82.0.0"
+wisecodersCommonJdbc = "22.0.0"
 
 
 [libraries]
