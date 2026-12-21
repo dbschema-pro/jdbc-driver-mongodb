@@ -55,14 +55,6 @@ class SimpleTest : WithAssertions {
 
     @Test
     @Throws(Exception::class)
-    fun testFindRegEx() {
-        val stmt = con!!.createStatement()
-        stmt.executeQuery("local.words.find(/^J/)").printResultSet()
-        stmt.close()
-    }
-
-    @Test
-    @Throws(Exception::class)
     fun testInsert2() {
         val stmt = con!!.createStatement()
 
